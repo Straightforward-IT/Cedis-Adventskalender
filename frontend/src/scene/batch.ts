@@ -186,6 +186,20 @@ export class Builder {
     this.batch.add(geometry, this.local, paint, glow)
   }
 
+  /** Beliebige Form (z. B. ein Kegelausschnitt), verschoben, skaliert und gedreht. */
+  shape(
+    geometry: THREE.BufferGeometry,
+    x: number,
+    y: number,
+    z: number,
+    scale: number,
+    paint: Paint,
+    rotation?: Rotation,
+    glow?: Glow,
+  ): void {
+    this.place(geometry, x, y, z, scale, scale, scale, paint, rotation, glow)
+  }
+
   /** Quader um seinen Mittelpunkt. */
   box(
     x: number,

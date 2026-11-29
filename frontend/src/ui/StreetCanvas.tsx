@@ -105,6 +105,10 @@ function syncScene(scene: StreetScene): () => void {
       const presentsOn = houseStatus(state, TETRIS_DAY) === 'completed'
       if (presentsOn && previous && houseStatus(previous, TETRIS_DAY) !== 'completed') scene.preparePresentDrop()
       scene.setPresentStacks(presentsOn)
+      // Auf dem Weihnachtsmarkt hinter dem Tor feiern alle mit, denen man unterwegs geholfen hat.
+      scene.setMarketGuests(
+        Array.from({ length: TOTAL_DAYS }, (_, index) => index + 1).filter((day) => houseStatus(state, day) === 'completed'),
+      )
     }
     if (state.selfies !== previous?.selfies) {
       for (let day = 1; day <= TOTAL_DAYS; day++) scene.setSelfie(day, state.selfies[day] ?? null)
@@ -145,6 +149,8 @@ export function StreetCanvas() {
           onInteract: dismissHint,
           onSquirrelHit: hitSquirrel,
           onInspectChange: (inspecting) => useStore.setState({ inspecting }),
+          onMarketSpotChange: (marketSpot) =>
+            useStore.setState((state) => ({ marketSpot, marketStrolled: state.marketStrolled || marketSpot !== null })),
         })
 
         // Start vor dem Haus von heute – oder vor dem, dessen QR-Code gerade gescannt wurde.

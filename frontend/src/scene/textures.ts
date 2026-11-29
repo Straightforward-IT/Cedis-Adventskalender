@@ -107,6 +107,61 @@ export function createSignTexture(text: string): PaintedTexture {
   return painted
 }
 
+export interface MarketSign {
+  text: string
+  /** Grundfarbe des Schilds. */
+  color: string
+}
+
+/** Alle Schilder des Weihnachtsmarkts auf einer Textur – so teilen sie sich ein einziges Netz. */
+export interface SignAtlas extends PaintedTexture {
+  /** Texturausschnitt [u0, v0, u1, v1] des Schilds Nummer `index`. */
+  cell(index: number): [number, number, number, number]
+}
+
+export function createMarketSigns(signs: readonly MarketSign[]): SignAtlas {
+  const width = 1024
+  const row = 256
+  const painted = paintedTexture(width, row * signs.length, (context) => {
+    signs.forEach(({ text, color }, index) => {
+      const top = index * row
+      context.fillStyle = color
+      context.beginPath()
+      context.roundRect(8, top + 8, width - 16, row - 16, 40)
+      context.fill()
+      context.strokeStyle = '#fff4dd'
+      context.lineWidth = 9
+      context.beginPath()
+      context.roundRect(26, top + 26, width - 52, row - 52, 28)
+      context.stroke()
+      // Kleine Sterne links und rechts neben der Schrift
+      context.fillStyle = '#f2c14e'
+      for (const x of [74, width - 74]) {
+        context.beginPath()
+        for (let i = 0; i < 10; i++) {
+          const angle = -Math.PI / 2 + (i * Math.PI) / 5
+          const radius = i % 2 === 0 ? 30 : 12
+          context.lineTo(x + Math.cos(angle) * radius, top + row / 2 + Math.sin(angle) * radius)
+        }
+        context.fill()
+      }
+      context.fillStyle = '#fff4dd'
+      context.textAlign = 'center'
+      context.textBaseline = 'middle'
+      context.font = `600 104px ${DISPLAY_FONT}`
+      context.fillText(text, width / 2, top + row / 2 + 8, width - 220)
+    })
+  })
+  painted.texture.anisotropy = 4
+  return {
+    ...painted,
+    cell(index) {
+      const count = signs.length
+      return [0, 1 - (index + 1) / count, 1, 1 - index / count]
+    },
+  }
+}
+
 /**
  * Mond in seiner Phase (0 = Neumond, 0,5 = Vollmond). Zunehmend leuchtet – wie bei uns
  * auf der Nordhalbkugel – die rechte Seite, abnehmend die linke. Der dunkle Teil schimmert

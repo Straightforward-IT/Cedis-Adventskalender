@@ -96,6 +96,8 @@ export function Hud() {
   const sceneFailed = useStore((state) => state.sceneFailed)
   const recipientName = useStore((state) => state.calendar?.recipientName ?? '')
   const greeting = useStore((state) => state.calendar?.greeting ?? '')
+  const marketSpot = useStore((state) => state.marketSpot)
+  const marketStrolled = useStore((state) => state.marketStrolled)
   const todaysHouse = adventDay(today, calendarYear) === null ? null : unlockedDays
 
   // Am Tor schaut die Kamera ohnehin zum Baum – dort dreht der Knopf den Blick zurück zur Straße.
@@ -109,7 +111,7 @@ export function Hud() {
       <div className="inspect" role="status">
         <span className="inspect__label">{inspecting}</span>
         <button type="button" className="chip" onClick={stopInspecting}>
-          ← Zurück zur Straße
+          {place === TREE_PLACE ? '← Zurück zum Markt' : '← Zurück zur Straße'}
         </button>
       </div>
     )}
@@ -119,7 +121,7 @@ export function Hud() {
           <h1>{recipientName ? `${recipientName}s Weihnachtsstraße` : 'Weihnachtsstraße'}</h1>
           <p>
             {place === TREE_PLACE
-              ? 'Frohe Weihnachten!'
+              ? (marketSpot ?? 'Frohe Weihnachten!')
               : subtitle(today, calendarYear, unlockedDays)}
           </p>
         </div>
@@ -133,6 +135,11 @@ export function Hud() {
         <p className="hud__notice">
           Die Straße lässt sich gerade nicht in 3D zeigen. Über die Punkte unten erreichst du
           trotzdem jedes Haus und das Tor.
+        </p>
+      ) : place === TREE_PLACE && !marketStrolled && look === 0 ? (
+        <p className="hud__hint">
+          <IconArrows />
+          Wische, um über den Markt zu bummeln
         </p>
       ) : (
         !hintSeen && (

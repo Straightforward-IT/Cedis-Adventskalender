@@ -1,0 +1,934 @@
+import * as THREE from 'three'
+import { createRandom, hashSeed } from '../lib/rng.ts'
+import { TOTAL_DAYS } from '../lib/calendar.ts'
+import { Builder } from './batch.ts'
+import { buildBalconyCat } from './cat.ts'
+import { buildPeekingElf, buildStandingElf } from './elf.ts'
+import { addStreetLantern } from './environment.ts'
+import { buildMug, createGluehweinStand } from './gluehweinStand.ts'
+import { createMeadowHerd } from './meadowReindeer.ts'
+import type { MeadowHerd } from './meadowReindeer.ts'
+import { MARKET_CLEARING, facingOutward, outward } from './marketLayout.ts'
+import { createCarousel, createFerrisWheel, createTrain } from './marketRides.ts'
+import {
+  INSIDE,
+  STALL,
+  addGingerbreadGoods,
+  addOreMountainGoods,
+  addStall,
+  addStarGoods,
+  marketBulb,
+} from './marketStalls.ts'
+import type { StallStyle } from './marketStalls.ts'
+import { createGlowMaterial } from './materials.ts'
+import type { TimeUniform } from './materials.ts'
+import { BERRY, BULB_COLORS, GOLD, IRON, PINE, SNOW, WOOD, WOOD_DARK, col } from './palette.ts'
+import { addFir, addGift, addSnowman, addWallLantern, decoGlow, haloOf } from './props.ts'
+import type { Builders } from './props.ts'
+import { buildSanta, buildSleigh } from './sleigh.ts'
+import { createMarketSigns } from './textures.ts'
+import type { NumberAtlas } from './textures.ts'
+import { TREE_HEIGHT, TREE_Z } from './world.ts'
+
+/*
+ * Der Weihnachtsmarkt rund um den großen Baum – das Ziel der Straße. Die Buden stehen mit dem
+ * Rücken zum Baum im Kreis, dazwischen drehen sich Karussell und Eisenbahn, über allem spannt
+ * sich ein Lichterzelt vom Baumwipfel bis zu den Masten am Rand. Er schläft, bis am 24. das
+ * Tor aufgeht. Wer unterwegs geholfen hat, trifft hier alte Bekannte wieder.
+ */
+
+const TAU = Math.PI * 2
+const FLAT = { x: -Math.PI / 2 }
+const deg = (value: number) => (value * Math.PI) / 180
+
+/** Wo was steht: Winkel auf dem Rundgang und Abstand vom Baum. */
+const SPOTS = {
+  gluehwein: { angle: deg(45), radius: 9.75 },
+  carousel: { angle: deg(90), radius: 7.75 },
+  lebkuchen: { angle: deg(135), radius: 8.6 },
+  sleigh: { angle: deg(180), radius: 9.0 },
+  stars: { angle: deg(225), radius: 8.6 },
+  wall: { angle: deg(270), radius: 9.4 },
+  oreMountains: { angle: deg(315), radius: 8.6 },
+  wheel: { angle: deg(200), radius: 27 },
+} as const
+/** Die kleine Eisenbahn fährt auf diesem Kreis um den Baum. */
+const TRACK_RADIUS = 4.9
+/** Hier schlendern Wichtel um den Markt. */
+const STROLL_RADIUS = 11.9
+/** Masten des Lichterzelts. */
+const POLE_RADIUS = 17.8
+const POLE_HEIGHT = 4.9
+
+/** Welche Gäste nach welchem gelösten Haus auf dem Markt auftauchen. */
+const GUEST_DAYS = {
+  reindeer: 2,
+  moonman: 5,
+  squirrel: 6,
+  peekingElf: 9,
+  santa: 11,
+  cat: 12,
+} as const
+
+const STALL_STYLES: Record<'lebkuchen' | 'stars' | 'oreMountains', StallStyle> = {
+  lebkuchen: { wall: '#8a5a3a', roof: '#7b3b34', lights: BULB_COLORS.multi },
+  stars: { wall: '#5d6f8a', roof: '#3f4a6b', lights: ['#fff1c4', '#ffd27a'] },
+  oreMountains: { wall: '#6f7f5a', roof: '#4a3b52', lights: BULB_COLORS.redgreen },
+}
+
+const SIGNS = [
+  { text: 'Lebkuchen', color: '#8a4f2a' },
+  { text: 'Sterne & Kugeln', color: '#2f4f7a' },
+  { text: 'Erzgebirge', color: '#2f6650' },
+  { text: 'Erinnerungen', color: '#7b3b34' },
+] as const
+
+export interface MarketView {
+  position: THREE.Vector3
+  target: THREE.Vector3
+  fov: number
+}
+
+/** Etwas auf dem Markt, das man antippen und heranholen kann. */
+export interface MarketInspectable {
+  id: string
+  label: string
+  object: THREE.Object3D
+  view(out: MarketView): void
+  /** Wird betrachtet (true) – oder nicht mehr (false). */
+  focus?(on: boolean): void
+}
+
+export interface MarketOptions {
+  treeX: number
+  gateX: number
+  solidMaterial: THREE.Material
+  time: TimeUniform
+  /** Die Hausnummern – für die Erinnerungswand. */
+  numbers: NumberAtlas
+  /** Der Baum wurde angetippt. */
+  onTreeTap?(): void
+}
+
+export interface Market {
+  group: THREE.Group
+  update(dt: number): void
+  /** Am 24. öffnet der Markt: Lichter gehen an, alles dreht sich. */
+  setOpen(open: boolean, immediate: boolean): void
+  /** Die gelösten Tage – danach richten sich die Gäste. */
+  setGuests(days: ReadonlySet<number>): void
+  /** Ein Selfie für die Erinnerungswand (null: wieder die Hausnummer). */
+  setSelfie(day: number, texture: THREE.Texture | null): void
+  /** Was man antippen kann – `viewer` ist der Standort der Kamera. */
+  inspectables(viewer: THREE.Vector3): MarketInspectable[]
+  repaintText(): void
+  dispose(): void
+}
+
+function createBuilders(seed: string): Builders {
+  return { solid: new Builder(), glow: new Builder(), halo: new Builder(), rnd: createRandom(hashSeed('weihnachtsmarkt', seed)) }
+}
+
+/** Alles, was `build` anlegt, landet verschoben und gedreht in allen drei Sammlern. */
+function inside(b: Builders, matrix: THREE.Matrix4, build: () => void): void {
+  b.solid.within(matrix, () => b.glow.within(matrix, () => b.halo.within(matrix, build)))
+}
+
+export function createMarket(options: MarketOptions): Market {
+  const { treeX, solidMaterial, time } = options
+  const center = new THREE.Vector3(treeX, 0, TREE_Z)
+  const group = new THREE.Group()
+  const geometries: THREE.BufferGeometry[] = []
+  const materials: THREE.Material[] = []
+  const textures: THREE.Texture[] = []
+
+  const glowMaterial = createGlowMaterial(time, { dim: 0.14, fogAmount: 0.55 })
+  glowMaterial.side = THREE.DoubleSide
+  const haloMaterial = createGlowMaterial(time, { halo: true, dim: 0.14, fogAmount: 0.65 })
+  const rideMaterials = { solid: solidMaterial, glow: glowMaterial, halo: haloMaterial }
+  const hitMaterial = new THREE.MeshBasicMaterial({ visible: false })
+  materials.push(glowMaterial, haloMaterial, hitMaterial)
+
+  /** Weltpunkt im Abstand `radius` vom Baum in Richtung `angle`. */
+  const at = (angle: number, radius: number, y = 0) => {
+    const { x, z } = outward(angle)
+    return new THREE.Vector3(center.x + x * radius, y, center.z + z * radius)
+  }
+  /** Lage eines Objekts dort, die Vorderseite (+z) vom Baum weg – `turn` dreht zusätzlich. */
+  const spot = (angle: number, radius: number, turn = 0) => {
+    const position = at(angle, radius)
+    return new THREE.Matrix4().makeRotationY(facingOutward(angle) + turn).setPosition(position)
+  }
+  const place = (object: THREE.Object3D, angle: number, radius: number, turn = 0) => {
+    object.position.copy(at(angle, radius))
+    object.rotation.y = facingOutward(angle) + turn
+    return object
+  }
+  const meshOf = (geometry: THREE.BufferGeometry, material: THREE.Material = solidMaterial) => {
+    geometries.push(geometry)
+    return new THREE.Mesh(geometry, material)
+  }
+  const hitbox = (width: number, height: number, depth: number, y = height / 2) => {
+    const geometry = new THREE.BoxGeometry(width, height, depth)
+    geometry.translate(0, y, 0)
+    return meshOf(geometry, hitMaterial)
+  }
+
+  // ------------------------------------------------------------ Feste Bauten
+  const b = createBuilders('platz')
+  const { solid, glow, halo, rnd } = b
+
+  // Festgetretener Schnee auf dem ganzen Markt
+  const floor = new THREE.CircleGeometry(14.6, 64)
+  solid.shape(floor, center.x, 0.007, center.z, 1, col('#dfe4f3'), FLAT)
+  floor.dispose()
+
+  // Geschenke rund um den Stamm – unter den Zweigen kleine, außen herum größere
+  for (let i = 0; i < 26; i++) {
+    const angle = ((i + rnd.range(-0.25, 0.25)) / 26) * TAU
+    const position = at(angle, rnd.range(2.45, 3.05))
+    const size = rnd.range(0.4, 0.66)
+    addGift(b, position.x, 0, position.z, size, size * rnd.range(0.6, 0.95), size)
+  }
+  for (let i = 0; i < 16; i++) {
+    // Auf der Parkseite liegen schon die Geschenke des Baums – hier der Rest des Kreises.
+    const angle = deg(166) + (i / 15) * deg(160) + rnd.range(-0.05, 0.05)
+    const position = at(angle, rnd.range(3.55, 4.3))
+    const size = rnd.range(0.5, 0.9)
+    addGift(b, position.x, 0, position.z, size, size * rnd.range(0.6, 1), size)
+    if (rnd.chance(0.35)) addGift(b, position.x + rnd.range(-0.05, 0.05), size * 0.8, position.z, size * 0.55, size * 0.45, size * 0.55)
+  }
+  // Vorn, im Blick vom Tor: ein Turm aus Geschenken und ein großes mit Schleife
+  {
+    const tower = at(deg(11), 3.95)
+    let y = 0
+    for (const size of [0.86, 0.66, 0.48, 0.3]) {
+      addGift(b, tower.x, y, tower.z, size, size * 0.62, size)
+      y += size * 0.62
+    }
+    const big = at(deg(334), 3.95)
+    addGift(b, big.x, 0, big.z, 0.95, 0.75, 0.95)
+    const small = at(deg(0.5), 4.15)
+    addGift(b, small.x, 0, small.z, 0.5, 0.36, 0.5)
+    addGift(b, small.x, 0.36, small.z, 0.32, 0.24, 0.32)
+  }
+  // Das Geschenk, auf dem nach Haus 12 die Katze sitzt
+  const catSpot = at(deg(349), 3.95)
+  solid.box(catSpot.x, 0.21, catSpot.z, 0.62, 0.42, 0.56, col('#efe2cb'), { y: facingOutward(deg(349)) })
+  solid.box(catSpot.x, 0.21, catSpot.z, 0.64, 0.44, 0.12, col(BERRY), { y: facingOutward(deg(349)) })
+  solid.box(catSpot.x, 0.21, catSpot.z, 0.12, 0.44, 0.58, col(BERRY), { y: facingOutward(deg(349)) })
+
+  // Gleis der Eisenbahn
+  inside(b, new THREE.Matrix4().makeRotationX(Math.PI / 2).setPosition(center.x, 0.05, center.z), () => {
+    for (const radius of [TRACK_RADIUS - 0.17, TRACK_RADIUS + 0.17]) solid.torus(0, 0, 0, radius, 0.025, col('#9aa0b3'))
+  })
+  for (let i = 0; i < 72; i++) {
+    const angle = (i / 72) * TAU
+    const position = at(angle, TRACK_RADIUS, 0.025)
+    solid.box(position.x, position.y, position.z, 0.5, 0.04, 0.09, col(WOOD_DARK), { y: facingOutward(angle) + Math.PI / 2 })
+  }
+
+  // Die drei Buden mit ihren Waren
+  for (const [key, addGoods] of [
+    ['lebkuchen', addGingerbreadGoods],
+    ['stars', addStarGoods],
+    ['oreMountains', addOreMountainGoods],
+  ] as const) {
+    const { angle, radius } = SPOTS[key]
+    inside(b, spot(angle, radius), () => {
+      addStall(b, STALL_STYLES[key])
+      addGoods(b)
+    })
+  }
+
+  // Lichterzelt: Ketten vom Wipfel zu den Masten am Rand, dazu ein Ring von Mast zu Mast
+  // Die Masten stehen zwischen den Stationen – so läuft keine Kette mitten durchs Bild.
+  const poleAngles = Array.from({ length: 12 }, (_, i) => deg(56.25 + i * 22.5))
+  const top = (angle: number) => at(angle, 0.45, TREE_HEIGHT - 1.05)
+  const chain = (from: THREE.Vector3, to: THREE.Vector3, sag: number, colors: readonly THREE.Color[], spacing = 0.55) => {
+    const count = Math.max(2, Math.round(from.distanceTo(to) / spacing))
+    for (let i = 1; i < count; i++) {
+      const t = i / count
+      const point = from.clone().lerp(to, t)
+      point.y -= sag * 4 * t * (1 - t)
+      marketBulb(b, point.x, point.y, point.z, colors[i % colors.length], 0.075, 0.5)
+    }
+  }
+  const warmChain = BULB_COLORS.warm.map(col)
+  const multiChain = BULB_COLORS.multi.map(col)
+  const poleTops = poleAngles.map((angle) => at(angle, POLE_RADIUS, POLE_HEIGHT))
+  poleAngles.forEach((angle, index) => {
+    const pole = poleTops[index]
+    solid.cylinder(pole.x, 0.15, pole.z, 0.2, 0.2, 0.3, 8, col(IRON))
+    solid.cylinder(pole.x, POLE_HEIGHT / 2, pole.z, 0.07, 0.06, POLE_HEIGHT, 6, col(IRON))
+    // Tannengirlande, die sich um den Mast windet
+    for (let i = 0; i < 14; i++) {
+      const turn = i * 0.9
+      solid.sphere(pole.x + Math.cos(turn) * 0.1, 0.6 + i * 0.28, pole.z + Math.sin(turn) * 0.1, 0.11, 0.1, 0.11, col(PINE[i % PINE.length]))
+    }
+    const star = { ...decoGlow(rnd, 0.3), interior: 1 }
+    const facing = new THREE.Matrix4().makeRotationY(facingOutward(angle)).setPosition(pole.x, POLE_HEIGHT + 0.35, pole.z)
+    glow.within(facing, () => glow.star(0, 0, 0, 0.32, 0.13, 5, col(GOLD), star))
+    glow.within(facing.clone().multiply(new THREE.Matrix4().makeRotationY(Math.PI / 2)), () => glow.star(0, 0, 0, 0.32, 0.13, 5, col(GOLD), star))
+    halo.billboard(pole.x, POLE_HEIGHT + 0.35, pole.z, 1.8, 1.8, haloOf(col(GOLD), 0.5), star)
+    chain(top(angle), pole, 0.9, index % 2 ? multiChain : warmChain)
+    if (index > 0) chain(poleTops[index - 1], pole, 0.7, BULB_COLORS.gold.map(col), 0.6)
+  })
+  // Zwei Ketten über dem Eingang – vom Wipfel zu den Pfeilern des Tors
+  for (const side of [-1, 1]) {
+    const pillar = new THREE.Vector3(options.gateX + 0.35, 4.75, TREE_Z + side * 2.75)
+    const angle = Math.atan2(pillar.z - center.z, -(pillar.x - center.x))
+    chain(top(angle), pillar, 0.8, warmChain)
+  }
+
+  // Laternen zwischen den Stationen (die übrigen stehen schon seit jeher am Platz)
+  for (const angle of [deg(67.5), deg(112.5)]) {
+    const position = at(angle, 13)
+    addStreetLantern(b, position.x, position.z)
+  }
+
+  // Feuerschalen zum Händewärmen
+  const fireSpots = [deg(112.5), deg(247.5)]
+  for (const angle of fireSpots) {
+    const position = at(angle, 10.8)
+    const iron = col(IRON)
+    for (let leg = 0; leg < 3; leg++) {
+      const a = (leg / 3) * TAU
+      solid.box(position.x + Math.cos(a) * 0.3, 0.22, position.z + Math.sin(a) * 0.3, 0.05, 0.46, 0.05, iron, { x: Math.sin(a) * 0.3, z: -Math.cos(a) * 0.3 })
+    }
+    solid.cylinder(position.x, 0.55, position.z, 0.3, 0.48, 0.2, 14, iron)
+    solid.cylinder(position.x, 0.66, position.z, 0.44, 0.44, 0.02, 14, col('#3a2a22'))
+    for (let log = 0; log < 3; log++) {
+      solid.box(position.x, 0.7, position.z, 0.62, 0.09, 0.09, col(WOOD), { y: (log * Math.PI) / 3 })
+    }
+    for (let flame = 0; flame < 6; flame++) {
+      const a = (flame / 6) * TAU
+      const height = rnd.range(0.35, 0.72)
+      const light = { phase: rnd.range(0, 60), twinkle: 0.55, interior: 1 }
+      const color = col(flame % 2 ? '#ffd35a' : '#ff8a3a')
+      glow.cylinder(position.x + Math.cos(a) * 0.12, 0.72 + height / 2, position.z + Math.sin(a) * 0.12, 0.11, 0, height, 6, color, undefined, light)
+    }
+    const fire = { phase: rnd.range(0, 60), twinkle: 0.3, interior: 1 }
+    halo.billboard(position.x, 1.05, position.z, 2.6, 2.6, haloOf(col('#ff9a4a'), 0.55), fire)
+    halo.quad(position.x, 0.05, position.z, 5, 5, haloOf(col('#ff9a4a'), 0.32), FLAT, fire)
+  }
+
+  // Schneemänner am Eingang
+  for (const [angle, accent] of [[deg(28), '#3f7a5f'], [deg(332), BERRY]] as const) {
+    const position = at(angle, 8.6)
+    addSnowman(b, position.x, position.z, col(accent), 1.15)
+  }
+
+  // Geschmückte Tannen am Rand der Lichtung
+  for (let i = 0; i < 14; i++) {
+    const angle = deg(48) + (i / 13) * deg(264) + rnd.range(-0.06, 0.06)
+    const position = at(angle, MARKET_CLEARING - rnd.range(0.8, 2))
+    const lights = i % 3 === 0 ? multiChain : warmChain
+    addFir(b, position.x, position.z, rnd.range(4, 6), { lights, star: true })
+  }
+
+  // Erinnerungswand: 24 Kränze für die Selfies aller Tage
+  const wall = SPOTS.wall
+  const wallFrames: THREE.Vector3[] = []
+  inside(b, spot(wall.angle, wall.radius), () => {
+    const wood = col(WOOD)
+    const dark = col(WOOD_DARK)
+    for (const side of [-1, 1]) {
+      solid.box(side * 1.75, 2.55, -0.06, 0.16, 5.1, 0.16, dark)
+      addWallLantern(b, side * 1.75, 2.9, 0.08)
+    }
+    solid.box(0, 2.5, -0.08, 3.4, 4.0, 0.1, wood)
+    solid.box(0, 2.5, -0.02, 3.2, 3.8, 0.02, col('#2f4f45'))
+    solid.box(0, 0.47, -0.02, 3.5, 0.1, 0.18, dark)
+    solid.box(0, 4.52, -0.02, 3.5, 0.1, 0.18, dark)
+    // Dach mit Schnee und Lichterkette
+    for (const sideRoof of [-1, 1]) {
+      const outer: [number, number] = [sideRoof * 2.05, 5.05]
+      const ridge: [number, number] = [0, 5.55]
+      const [from, to] = sideRoof < 0 ? [outer, ridge] : [ridge, outer]
+      solid.slab(from, to, 0.07, 0.35, -0.3, col('#7b3b34'))
+      solid.slab(from, to, 0.09, 0.37, -0.32, col(SNOW), 0.06)
+    }
+    solid.box(-0.0, 4.82, -0.06, 3.5, 0.55, 0.08, dark)
+    for (let i = 0; i <= 16; i++) {
+      const t = i / 16
+      const x = -2.0 + t * 4
+      marketBulb(b, x, 5.02 - (1 - Math.abs(x) / 2.05) * 0.5 + 0.02 - Math.sin(t * Math.PI * 4) ** 2 * 0.06, 0.4, multiChain[i % multiChain.length], 0.055)
+    }
+    for (let day = 1; day <= TOTAL_DAYS; day++) {
+      const column = (day - 1) % 4
+      const row = Math.floor((day - 1) / 4)
+      const x = -1.05 + column * 0.7
+      const y = 4.08 - row * 0.62
+      solid.torus(x, y, 0.03, 0.25, 0.05, col(PINE[day % 3]))
+      for (let i = 0; i < 3; i++) {
+        const a = -Math.PI / 2 + (i - 1) * 0.35
+        solid.sphere(x + Math.cos(a) * 0.25, y + Math.sin(a) * 0.25, 0.08, 0.035, 0.035, 0.035, col(BERRY))
+      }
+      wallFrames.push(new THREE.Vector3(x, y, 0.06))
+    }
+    halo.quad(0, 0.05, 1.6, 5, 3.2, haloOf(col('#ffd27a'), 0.3), FLAT, INSIDE)
+  })
+
+  const staticMeshes = [
+    meshOf(solid.batch.build('lit')),
+    meshOf(glow.batch.build('glow'), glowMaterial),
+    meshOf(halo.batch.build('glow'), haloMaterial),
+  ]
+  group.add(...staticMeshes)
+
+  // ------------------------------------------------------------ Schilder
+  const signs = createMarketSigns(SIGNS)
+  textures.push(signs.texture)
+  const signMaterial = new THREE.MeshBasicMaterial({ map: signs.texture, alphaTest: 0.5, color: '#efe6d8' })
+  materials.push(signMaterial)
+  const signPlacements: { matrix: THREE.Matrix4; width: number; height: number; index: number }[] = [
+    { matrix: spot(SPOTS.lebkuchen.angle, SPOTS.lebkuchen.radius), width: 2.3, height: 0.4, index: 0 },
+    { matrix: spot(SPOTS.stars.angle, SPOTS.stars.radius), width: 2.3, height: 0.4, index: 1 },
+    { matrix: spot(SPOTS.oreMountains.angle, SPOTS.oreMountains.radius), width: 2.3, height: 0.4, index: 2 },
+  ]
+  const signY = (STALL.header + STALL.eave) / 2
+  const signGeometry = quadSheet(
+    signPlacements.map(({ matrix, width, height, index }) => ({
+      matrix: matrix.clone().multiply(new THREE.Matrix4().makeTranslation(0, signY, STALL.depth / 2 + 0.006)),
+      width,
+      height,
+      uv: signs.cell(index),
+    })).concat([{
+      matrix: spot(wall.angle, wall.radius).multiply(new THREE.Matrix4().makeTranslation(0, 4.82, -0.01)),
+      width: 2.2,
+      height: 0.55,
+      uv: signs.cell(3),
+    }]),
+  )
+  group.add(meshOf(signGeometry, signMaterial))
+
+  // ------------------------------------------------------------ Erinnerungswand: Nummern und Selfies
+  const wallMatrix = spot(wall.angle, wall.radius)
+  const numberMaterial = new THREE.MeshBasicMaterial({ map: options.numbers.texture, alphaTest: 0.5, color: '#efe9f3' })
+  materials.push(numberMaterial)
+  const numberGeometry = quadSheet(
+    wallFrames.map((frame, index) => ({
+      matrix: wallMatrix.clone().multiply(new THREE.Matrix4().makeTranslation(frame.x, frame.y, frame.z)),
+      width: 0.4,
+      height: 0.4,
+      uv: options.numbers.cell(index + 1),
+    })),
+  )
+  group.add(meshOf(numberGeometry, numberMaterial))
+  const photoGeometry = new THREE.CircleGeometry(0.2, 32)
+  geometries.push(photoGeometry)
+  const photos = new Map<number, THREE.Mesh<THREE.CircleGeometry, THREE.MeshBasicMaterial>>()
+
+  // ------------------------------------------------------------ Glühweinstand mit Wichtel
+  const stand = createGluehweinStand(solidMaterial, time, { bartender: true })
+  place(stand.group, SPOTS.gluehwein.angle, SPOTS.gluehwein.radius)
+  group.add(stand.group)
+  const standHit = hitbox(3.8, 3.6, 3, 1.8)
+  standHit.position.z = -1
+  stand.group.add(standHit)
+
+  // ------------------------------------------------------------ Fahrgeschäfte
+  const carousel = createCarousel(rideMaterials)
+  carousel.group.position.copy(at(SPOTS.carousel.angle, SPOTS.carousel.radius))
+  carousel.group.scale.setScalar(0.9)
+  group.add(carousel.group)
+
+  const wheel = createFerrisWheel(rideMaterials)
+  // Das Rad zeigt mit seiner Vorderseite zum Baum.
+  place(wheel.group, SPOTS.wheel.angle, SPOTS.wheel.radius, Math.PI)
+  group.add(wheel.group)
+  const wheelHit = hitbox(12, 14, 2.4, 6.8)
+  wheel.group.add(wheelHit)
+
+  const train = createTrain(rideMaterials, TRACK_RADIUS)
+  train.group.position.copy(center)
+  group.add(train.group)
+
+  // ------------------------------------------------------------ Santas Schlitten
+  // Auf einer Bühne: Santas Schlitten, davor Platz für die Rentiere, ringsum Geschenke
+  const STAGE = { length: 5.4, depth: 2.6, height: 0.5 }
+  const sleighSpot = place(new THREE.Group(), SPOTS.sleigh.angle, SPOTS.sleigh.radius)
+  const sleigh = meshOf(buildSleigh(false))
+  sleigh.position.set(-0.7, STAGE.height, -0.25)
+  sleighSpot.add(sleigh)
+  {
+    const stage = createBuilders('schlitten')
+    const { solid: s2, rnd: r2 } = stage
+    const half = STAGE.length / 2
+    s2.box(0, STAGE.height / 2, 0, STAGE.length, STAGE.height, STAGE.depth, col(WOOD))
+    for (let x = -half + 0.3; x < half; x += 0.3) s2.box(x, STAGE.height / 2, STAGE.depth / 2 + 0.005, 0.02, STAGE.height - 0.06, 0.02, col(WOOD_DARK))
+    s2.box(0, STAGE.height + 0.01, 0, STAGE.length - 0.3, 0.02, STAGE.depth - 0.4, col('#9c2f2a'))
+    s2.box(0, STAGE.height - 0.03, 0, STAGE.length + 0.08, 0.06, STAGE.depth + 0.08, col(WOOD_DARK))
+    // Tannengirlande mit Lämpchen an der Bühnenkante
+    const lights = BULB_COLORS.multi.map(col)
+    for (let i = 0; i <= 28; i++) {
+      const t = i / 28
+      const x = -half + t * STAGE.length
+      const y = STAGE.height - 0.1 - Math.sin(t * Math.PI * 6) ** 2 * 0.12
+      s2.sphere(x, y, STAGE.depth / 2 + 0.06, 0.09, 0.08, 0.06, col(PINE[i % PINE.length]))
+      if (i % 2 === 0) marketBulb(stage, x, y - 0.06, STAGE.depth / 2 + 0.12, lights[(i / 2) % lights.length], 0.05)
+    }
+    // Stufen in der Mitte
+    s2.box(0, 0.12, STAGE.depth / 2 + 0.25, 1.1, 0.24, 0.5, col(WOOD_DARK))
+    // Geschenke hinter dem Schlitten und an den Ecken
+    for (let i = 0; i < 8; i++) {
+      const size = r2.range(0.32, 0.6)
+      addGift(stage, -2.2 + r2.range(-0.25, 0.3), STAGE.height, -0.5 + r2.range(-0.5, 0.6), size, size * 0.8, size)
+    }
+    addGift(stage, 2.35, STAGE.height, 0.75, 0.55, 0.45, 0.55)
+    addGift(stage, 2.35, STAGE.height + 0.45, 0.75, 0.36, 0.3, 0.36)
+    addGift(stage, -1.2, 0, STAGE.depth / 2 + 0.35, 0.5, 0.42, 0.5)
+    // Lichterkette am Schlitten
+    for (let i = 0; i <= 10; i++) marketBulb(stage, -1.5 + i * 0.16, STAGE.height + 0.88 + Math.sin(i * 0.8) * 0.03, 0.25, lights[i % lights.length], 0.045)
+    stage.halo.quad(0, 0.05, 1.8, 7, 4.5, haloOf(col('#ffd27a'), 0.3), FLAT, INSIDE)
+    stage.halo.billboard(-0.6, 1.6, 0.2, 5.5, 3.2, haloOf(col('#ffd27a'), 0.12), INSIDE)
+    sleighSpot.add(meshOf(s2.batch.build('lit')), meshOf(stage.glow.batch.build('glow'), glowMaterial), meshOf(stage.halo.batch.build('glow'), haloMaterial))
+  }
+  const sleighHit = hitbox(STAGE.length, 2.4, STAGE.depth)
+  sleighSpot.add(sleighHit)
+  group.add(sleighSpot)
+
+  const santa = new THREE.Group()
+  santa.add(meshOf(buildSanta()))
+  santa.position.set(1.05, STAGE.height + 0.86, 0.8)
+  santa.visible = false
+  sleighSpot.add(santa)
+
+  let herd: MeadowHerd | null = null
+
+  // ------------------------------------------------------------ Wichtel: Verkäufer und Spaziergänger
+  const elfGeometries = new Map<number, THREE.BufferGeometry>()
+  const elfOf = (look: number) => {
+    let geometry = elfGeometries.get(look)
+    if (!geometry) {
+      geometry = buildStandingElf(look)
+      elfGeometries.set(look, geometry)
+      geometries.push(geometry)
+    }
+    return new THREE.Mesh(geometry, solidMaterial)
+  }
+
+  const sellers: THREE.Object3D[] = []
+  for (const [key, look] of [['lebkuchen', 1], ['stars', 2], ['oreMountains', 0]] as const) {
+    const { angle, radius } = SPOTS[key]
+    const seller = new THREE.Group()
+    const elf = elfOf(look)
+    elf.scale.setScalar(0.85)
+    seller.add(elf)
+    seller.position.set(key === 'stars' ? -0.55 : 0.55, 0.5, -0.25)
+    const holder = place(new THREE.Group(), angle, radius)
+    holder.add(seller)
+    group.add(holder)
+    sellers.push(seller)
+  }
+  // Ein Wichtel wärmt sich am Feuer die Hände.
+  {
+    const warmer = place(new THREE.Group(), fireSpots[0], 10.8)
+    const facing = new THREE.Group()
+    facing.position.set(0.75, 0, 0)
+    facing.rotation.y = -Math.PI / 2
+    const body = new THREE.Group()
+    body.add(elfOf(3))
+    facing.add(body)
+    warmer.add(facing)
+    group.add(warmer)
+    sellers.push(body)
+  }
+
+  const mugGeometry = buildMug()
+  geometries.push(mugGeometry)
+  const props = createBuilders('mitbringsel')
+  // Luftballon an langer Schnur, Papierlaterne am Stab
+  props.solid.box(-0.28, 1.15, 0.12, 0.01, 1.2, 0.01, col('#f3ead9'))
+  props.solid.sphere(-0.28, 1.95, 0.12, 0.2, 0.24, 0.2, col('#d33b33'))
+  props.solid.sphere(-0.35, 2.03, 0.27, 0.04, 0.05, 0.03, col('#ffd0c8'))
+  const balloonGeometry = props.solid.batch.build('lit')
+  geometries.push(balloonGeometry)
+  const lanternProps = createBuilders('laterne')
+  lanternProps.solid.cylinder(0.3, 0.95, 0.3, 0.015, 0.015, 1.0, 6, col(WOOD_DARK), { x: 0.45 })
+  const lanternLight = { phase: 3, twinkle: 0.2, interior: 1 }
+  lanternProps.glow.sphere(0.3, 1.25, 0.58, 0.12, 0.14, 0.12, col('#ffb35a'))
+  lanternProps.halo.billboard(0.3, 1.25, 0.58, 1.1, 1.1, haloOf(col('#ffb35a'), 0.55), lanternLight)
+  const lanternMeshes = () => [
+    meshOf(lanternProps.solid.batch.build('lit')),
+    meshOf(lanternProps.glow.batch.build('glow'), glowMaterial),
+    meshOf(lanternProps.halo.batch.build('glow'), haloMaterial),
+  ]
+  const giftProp = createBuilders('geschenk')
+  addGift(giftProp, 0, 0.42, 0.24, 0.34, 0.28, 0.3)
+  const giftGeometry = giftProp.solid.batch.build('lit')
+  geometries.push(giftGeometry)
+
+  const strollers = [
+    { look: 0, direction: 1, angle: 0.7, speed: 0.55, extra: () => [withMug()] },
+    { look: 1, direction: -1, angle: 2.3, speed: 0.48, extra: () => [new THREE.Mesh(balloonGeometry, solidMaterial)] },
+    { look: 2, direction: 1, angle: 3.9, speed: 0.5, extra: lanternMeshes },
+    { look: 3, direction: -1, angle: 5.2, speed: 0.6, extra: () => [new THREE.Mesh(giftGeometry, solidMaterial)] },
+  ].map((walker) => {
+    const root = new THREE.Group()
+    const body = new THREE.Group()
+    body.add(elfOf(walker.look), ...walker.extra())
+    body.scale.setScalar(0.92)
+    root.add(body)
+    group.add(root)
+    return { ...walker, root, body, stride: walker.angle * 7 }
+  })
+  function withMug() {
+    const mug = new THREE.Mesh(mugGeometry, solidMaterial)
+    mug.scale.setScalar(1.4)
+    mug.position.set(0.27, 0.45, 0.19)
+    return mug
+  }
+
+  // ------------------------------------------------------------ Gäste aus den Häusern
+  const catParts = buildBalconyCat()
+  geometries.push(catParts.body, catParts.tail)
+  const cat = new THREE.Group()
+  const catTail = new THREE.Mesh(catParts.tail, solidMaterial)
+  catTail.position.copy(catParts.tailBase)
+  cat.add(new THREE.Mesh(catParts.body, solidMaterial), catTail)
+  cat.scale.setScalar(1.6)
+  const catRoot = place(new THREE.Group(), deg(349), 3.95)
+  catRoot.position.y = 0.43
+  catRoot.add(cat, hitbox(0.8, 0.9, 0.7))
+  catRoot.visible = false
+  group.add(catRoot)
+
+  const snowmanBuilder = createBuilders('mondstaub')
+  addSnowman(snowmanBuilder, 0, 0, col('#6aa8e0'), 0.3)
+  const moonDust = { phase: 1, twinkle: 0.8, interior: 0 }
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * TAU
+    snowmanBuilder.halo.billboard(Math.cos(a) * 0.3, 0.3 + (i % 3) * 0.12, Math.sin(a) * 0.3, 0.22, 0.22, haloOf(col('#fff1b0'), 0.7), { ...moonDust, phase: i * 7 })
+  }
+  const moonman = new THREE.Group()
+  moonman.add(meshOf(snowmanBuilder.solid.batch.build('lit')), meshOf(snowmanBuilder.halo.batch.build('glow'), haloMaterial))
+  moonman.position.set(0, -1.01, 0)
+  moonman.visible = false
+  wheel.passenger.add(moonman)
+
+  const peekingElf = meshOf(buildPeekingElf())
+  const peekHolder = place(new THREE.Group(), wall.angle, wall.radius)
+  peekingElf.scale.setScalar(1.05)
+  peekingElf.position.set(1.83, 0, -0.55)
+  peekingElf.visible = false
+  peekHolder.add(peekingElf)
+  group.add(peekHolder)
+
+  // Unsichtbare Tippflächen für die Buden, die Wand und den Baum
+  const stallHits = (['lebkuchen', 'stars', 'oreMountains'] as const).map((key) => {
+    const { angle, radius } = SPOTS[key]
+    const mesh = hitbox(STALL.width + 0.4, STALL.ridge + 0.4, STALL.depth + 0.8)
+    place(mesh, angle, radius)
+    group.add(mesh)
+    return mesh
+  })
+  const wallHit = hitbox(3.6, 5.6, 0.6)
+  place(wallHit, wall.angle, wall.radius)
+  group.add(wallHit)
+  const treeHitGeometry = new THREE.CylinderGeometry(1.2, 3.4, TREE_HEIGHT + 0.6, 12)
+  treeHitGeometry.translate(0, (TREE_HEIGHT + 0.6) / 2, 0)
+  const treeHit = meshOf(treeHitGeometry, hitMaterial)
+  treeHit.position.copy(center)
+  group.add(treeHit)
+
+  // ------------------------------------------------------------ Zustand
+  let power = 0
+  let targetPower = 0
+  let guests = new Set<number>()
+  const applyPower = () => {
+    for (const material of [glowMaterial, haloMaterial]) material.uniforms.uPower.value = power
+    const open = power > 0.4
+    for (const walker of strollers) walker.root.visible = open
+  }
+  applyPower()
+
+  const updateStrollers = (dt: number, t: number) => {
+    for (const walker of strollers) {
+      walker.angle += (walker.direction * walker.speed * dt) / STROLL_RADIUS
+      walker.stride += walker.speed * dt * 6.5
+      const radius = STROLL_RADIUS + Math.sin(walker.angle * 3 + walker.look) * 0.25
+      const position = at(walker.angle, radius)
+      walker.root.position.copy(position)
+      const heading = { x: Math.sin(walker.angle) * walker.direction, z: Math.cos(walker.angle) * walker.direction }
+      walker.root.rotation.y = Math.atan2(heading.x, heading.z)
+      walker.body.position.y = Math.abs(Math.sin(walker.stride)) * 0.06
+      walker.body.rotation.z = Math.sin(walker.stride) * 0.05
+      walker.body.rotation.y = Math.sin(t * 0.4 + walker.look) * 0.15
+    }
+  }
+
+  const inspectView = (target: THREE.Vector3, angle: number, distance: number, lift: number, fov = 40) => (out: MarketView) => {
+    const { x, z } = outward(angle)
+    out.target.copy(target)
+    out.position.set(target.x + x * distance, target.y + lift, target.z + z * distance)
+    out.fov = fov
+  }
+
+  return {
+    group,
+    update(dt) {
+      const t = time.value
+      if (power !== targetPower) {
+        power = targetPower > power ? Math.min(targetPower, power + dt * 0.45) : Math.max(targetPower, power - dt * 0.8)
+        applyPower()
+      }
+      carousel.update(dt, t, power)
+      wheel.update(dt, t, power)
+      train.update(dt, t, power)
+      stand.update(t)
+      if (power > 0.4) updateStrollers(dt, t)
+      sellers.forEach((seller, index) => {
+        seller.rotation.y = Math.sin(t * 0.45 + index * 1.7) * 0.35
+        seller.rotation.z = Math.sin(t * 1.1 + index) * 0.04
+        const hop = Math.max(0, Math.sin(t * 0.7 + index * 2.1)) ** 14
+        seller.position.y = (index < 3 ? 0.5 : 0) + hop * 0.1
+      })
+      if (santa.visible) {
+        santa.rotation.z = Math.sin(t * 2.2) * 0.1
+        santa.rotation.y = Math.sin(t * 0.6) * 0.3
+        santa.position.y = STAGE.height + 0.86 + Math.abs(Math.sin(t * 2.2)) * 0.05
+      }
+      if (catRoot.visible) {
+        catTail.rotation.y = Math.sin(t * 1.3) * 0.45 + Math.max(0, Math.sin(t * 0.37)) ** 8 * Math.sin(t * 14) * 0.25
+        catTail.rotation.z = Math.sin(t * 0.9) * 0.12
+      }
+      if (peekingElf.visible) {
+        const cycle = (t % 6) / 6
+        const duck = cycle < 0.75 ? 0 : cycle < 0.8 ? (cycle - 0.75) / 0.05 : cycle < 0.9 ? 1 : 1 - (cycle - 0.9) / 0.1
+        peekingElf.position.x = 1.83 - duck * 0.45
+        peekingElf.rotation.z = Math.sin(t * 1.3) * 0.06 - 0.08
+      }
+      if (moonman.visible) moonman.rotation.y = Math.sin(t * 0.8) * 0.5
+      if (herd?.group.visible) herd.update(dt)
+    },
+    setOpen(open, immediate) {
+      targetPower = open ? 1 : 0
+      if (immediate) {
+        power = targetPower
+        applyPower()
+      }
+    },
+    setGuests(days) {
+      guests = new Set(days)
+      santa.visible = guests.has(GUEST_DAYS.santa)
+      catRoot.visible = guests.has(GUEST_DAYS.cat)
+      carousel.squirrel.visible = guests.has(GUEST_DAYS.squirrel)
+      moonman.visible = guests.has(GUEST_DAYS.moonman)
+      peekingElf.visible = guests.has(GUEST_DAYS.peekingElf)
+      const reindeer = guests.has(GUEST_DAYS.reindeer)
+      if (reindeer && !herd) {
+        // Rudolph und ein Freund warten vor dem Schlitten – sie dürfen sich ein wenig die Beine vertreten.
+        herd = createMeadowHerd(solidMaterial, time, { minX: 1.6, maxX: 2.6, minZ: -0.6, maxZ: -0.1 }, 2)
+        herd.group.position.y = STAGE.height
+        herd.group.scale.setScalar(0.85)
+        sleighSpot.add(herd.group)
+      }
+      if (herd) herd.group.visible = reindeer
+    },
+    setSelfie(day, texture) {
+      const existing = photos.get(day)
+      if (!texture) {
+        if (existing) {
+          existing.removeFromParent()
+          existing.material.dispose()
+          photos.delete(day)
+        }
+        return
+      }
+      if (existing) {
+        existing.material.map = texture
+        existing.material.needsUpdate = true
+        return
+      }
+      const frame = wallFrames[day - 1]
+      if (!frame) return
+      const photo = new THREE.Mesh(photoGeometry, new THREE.MeshBasicMaterial({ map: texture, color: '#f4eef6' }))
+      photo.applyMatrix4(wallMatrix.clone().multiply(new THREE.Matrix4().makeTranslation(frame.x, frame.y, frame.z + 0.012)))
+      group.add(photo)
+      photos.set(day, photo)
+    },
+    inspectables(viewer) {
+      if (power < 0.4) return []
+      const list: MarketInspectable[] = []
+      const from = new THREE.Vector3(viewer.x - center.x, 0, viewer.z - center.z).normalize()
+      const stallTarget = (angle: number, radius: number) => at(angle, radius + 0.6, 1.75)
+      list.push({
+        id: 'market-tree',
+        label: 'Der Weihnachtsbaum',
+        object: treeHit,
+        view: (out) => {
+          // Von unten am Baum hinauf zum Stern – unter dem Lichterzelt hindurch.
+          out.target.set(center.x, TREE_HEIGHT - 2.4, center.z)
+          out.position.set(center.x + from.x * 10.5, 1.6, center.z + from.z * 10.5)
+          out.fov = 52
+        },
+        focus: (on) => {
+          if (on) options.onTreeTap?.()
+        },
+      })
+      list.push({
+        id: 'market-gluehwein',
+        label: 'Glühweinstand',
+        object: stand.group,
+        view: inspectView(at(SPOTS.gluehwein.angle, SPOTS.gluehwein.radius - 0.4, 1.7), SPOTS.gluehwein.angle, 5.2, 0.1),
+      })
+      list.push({
+        id: 'market-carousel',
+        label: 'Kinderkarussell – hui!',
+        object: carousel.group,
+        view: inspectView(at(SPOTS.carousel.angle, SPOTS.carousel.radius, 2.2), SPOTS.carousel.angle, 6.4, 0.4, 44),
+        focus: (on) => on && carousel.boost(),
+      })
+      const stallLabels = { lebkuchen: 'Lebkuchenbude', stars: 'Sterne & Kugeln', oreMountains: 'Erzgebirge-Bude' } as const
+      ;(['lebkuchen', 'stars', 'oreMountains'] as const).forEach((key, index) => {
+        const { angle, radius } = SPOTS[key]
+        list.push({
+          id: `market-${key}`,
+          label: stallLabels[key],
+          object: stallHits[index],
+          view: inspectView(stallTarget(angle, radius), angle, 4.4, 0.15),
+        })
+      })
+      list.push({
+        id: 'market-wall',
+        label: photos.size >= TOTAL_DAYS ? 'Alle 24 Erinnerungen!' : 'Deine Erinnerungswand',
+        object: wallHit,
+        view: inspectView(at(wall.angle, wall.radius, 2.5), wall.angle, 5.4, 0, 44),
+      })
+      list.push({
+        id: 'market-sleigh',
+        label: santa.visible ? 'Santa ist da!' : 'Santas Schlitten',
+        object: sleighSpot,
+        view: inspectView(at(SPOTS.sleigh.angle, SPOTS.sleigh.radius + 0.4, 1.4), SPOTS.sleigh.angle, 5.6, 0.5, 44),
+      })
+      list.push({
+        id: 'market-wheel',
+        label: 'Riesenrad',
+        object: wheel.group,
+        view: (out) => {
+          const hub = at(SPOTS.wheel.angle, SPOTS.wheel.radius, 7.4)
+          out.target.copy(hub)
+          const toward = at(SPOTS.wheel.angle, SPOTS.wheel.radius - 15, 3.4)
+          out.position.copy(toward)
+          out.fov = 58
+        },
+        focus: (on) => on && wheel.boost(),
+      })
+      list.push({
+        id: 'market-train',
+        label: 'Die Weihnachtsbahn – tuut tuut!',
+        object: train.group,
+        view: (out) => {
+          out.target.set(center.x + from.x * TRACK_RADIUS, 0.55, center.z + from.z * TRACK_RADIUS)
+          out.position.set(center.x + from.x * 8.6, 2.0, center.z + from.z * 8.6)
+          out.fov = 48
+        },
+        focus: (on) => on && train.boost(),
+      })
+      if (catRoot.visible) {
+        list.push({
+          id: 'market-cat',
+          label: 'Katze auf den Geschenken',
+          object: catRoot,
+          view: inspectView(at(deg(349), 3.95, 0.8), deg(349), 2.6, 0.25),
+        })
+      }
+      if (carousel.squirrel.visible) {
+        list.push({
+          id: 'market-squirrel',
+          label: 'Eichhörnchen fährt Karussell',
+          object: carousel.squirrel,
+          view: (out) => {
+            carousel.squirrel.getWorldPosition(out.target)
+            const { x, z } = outward(SPOTS.carousel.angle)
+            out.position.set(out.target.x + x * 4.2, out.target.y + 0.9, out.target.z + z * 4.2)
+            out.fov = 38
+          },
+        })
+      }
+      if (moonman.visible) {
+        list.push({
+          id: 'market-moonman',
+          label: 'Mondstaub-Mann im Riesenrad',
+          object: moonman,
+          view: (out) => {
+            moonman.getWorldPosition(out.target)
+            out.target.y += 0.3
+            const toward = at(SPOTS.wheel.angle, SPOTS.wheel.radius - 5, 0)
+            out.position.set(toward.x, out.target.y + 0.6, toward.z)
+            out.fov = 34
+          },
+        })
+      }
+      if (peekingElf.visible) {
+        list.push({
+          id: 'market-elf',
+          label: 'Wichtel hinter der Erinnerungswand',
+          object: peekingElf,
+          view: (out) => {
+            peekingElf.getWorldPosition(out.target)
+            out.target.y = 1.05
+            const { x, z } = outward(wall.angle)
+            out.position.set(out.target.x + x * 3.2, 1.4, out.target.z + z * 3.2)
+            out.fov = 38
+          },
+        })
+      }
+      if (herd?.group.visible) {
+        herd.deer.forEach((deer, index) => {
+          list.push({
+            id: `market-reindeer-${index}`,
+            label: index === 0 ? 'Rudolph am Schlitten' : 'Rentier am Schlitten',
+            object: deer,
+            view: (out) => {
+              deer.getWorldPosition(out.target)
+              out.target.y = 1.5
+              const { x, z } = outward(SPOTS.sleigh.angle)
+              out.position.set(out.target.x + x * 4.2, 2.0, out.target.z + z * 4.2)
+              out.fov = 40
+            },
+            focus: (on) => herd?.hold(on ? index : null),
+          })
+        })
+      }
+      return list
+    },
+    repaintText: signs.repaint,
+    dispose() {
+      herd?.dispose()
+      stand.dispose()
+      carousel.dispose()
+      wheel.dispose()
+      train.dispose()
+      for (const photo of photos.values()) photo.material.dispose()
+      for (const geometry of geometries) geometry.dispose()
+      for (const material of materials) material.dispose()
+      for (const texture of textures) texture.dispose()
+    },
+  }
+}
+
+/** Viele Rechtecke mit Texturausschnitten in einer Geometrie – Schilder, Hausnummern. */
+function quadSheet(quads: readonly { matrix: THREE.Matrix4; width: number; height: number; uv: readonly [number, number, number, number] }[]): THREE.BufferGeometry {
+  const positions: number[] = []
+  const uvs: number[] = []
+  const indices: number[] = []
+  const corner = new THREE.Vector3()
+  quads.forEach(({ matrix, width, height, uv: [u0, v0, u1, v1] }, index) => {
+    for (const [dx, dy] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
+      corner.set((dx * width) / 2, (dy * height) / 2, 0).applyMatrix4(matrix)
+      positions.push(corner.x, corner.y, corner.z)
+    }
+    uvs.push(u0, v0, u1, v0, u1, v1, u0, v1)
+    const first = index * 4
+    indices.push(first, first + 1, first + 2, first, first + 2, first + 3)
+  })
+  const geometry = new THREE.BufferGeometry()
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
+  geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2))
+  geometry.setIndex(indices)
+  geometry.computeBoundingSphere()
+  return geometry
+}

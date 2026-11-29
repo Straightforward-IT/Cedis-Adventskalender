@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { MARKET_WALK_RADIUS } from './marketLayout.ts'
 import { ROAD_CENTER_Z, STREET_LANTERN_Z, TREE_Z } from './world.ts'
 
 const { clamp, lerp, smoothstep, degToRad } = THREE.MathUtils
@@ -22,6 +23,13 @@ const GATE_VIEW_WIDTH = 8.6
 const TREE_VIEW_DISTANCE = 11.5
 
 const TAN_HALF_FOV = Math.tan(degToRad(FRONT_FOV / 2))
+
+/** Auf dem Rundgang über den Weihnachtsmarkt: Augenhöhe und die Höhe, auf die man am Baum schaut. */
+const MARKET_EYE = 2.5
+const MARKET_LOOK_Y = 3.6
+/** Nach so viel Drehung (Bogenmaß) ist die Kamera vom Ankunftsort auf den Rundgang hinausgerückt. */
+const MARKET_EASE = 0.75
+const TAU = Math.PI * 2
 
 export interface Pose {
   position: THREE.Vector3
@@ -66,6 +74,11 @@ export interface RigInput {
   /** Breite durch Höhe des Bildes. */
   aspect: number
   end: StreetEnd
+  /**
+   * Rundgang über den Weihnachtsmarkt hinter dem offenen Tor: Winkel um den Baum (Bogenmaß),
+   * 0 = Ankunftsort vor dem Baum. Nur wirksam, wenn die Kamera beim Baum steht.
+   */
+  orbit?: number
 }
 
 export function createPose(): Pose {
@@ -185,6 +198,23 @@ function alongPose(x: number, direction: number, aspect: number, end: StreetEnd,
   out.fov = lerp(out.fov, lerp(66, 58, wide), arrival)
 }
 
+/**
+ * Auf dem Weihnachtsmarkt: im Kreis um den Baum gehen, den Blick immer auf ihn gerichtet. Vom
+ * Ankunftsort aus rückt die Kamera dabei etwas nach außen und tiefer – so steht vorn jeweils eine
+ * Bude im Bild und der Baum ragt dahinter auf. `out` enthält den Blick vom Ankunftsort.
+ */
+function marketPose(angle: number, end: StreetEnd, out: Pose): void {
+  const wrapped = ((angle % TAU) + TAU) % TAU
+  const away = smoothstep(Math.min(wrapped, TAU - wrapped), 0, MARKET_EASE)
+  const radius = lerp(TREE_VIEW_DISTANCE, MARKET_WALK_RADIUS, away)
+  out.position.set(
+    end.treeX - Math.cos(angle) * radius,
+    lerp(out.position.y, MARKET_EYE, away),
+    TREE_Z + Math.sin(angle) * radius,
+  )
+  out.target.set(end.treeX, lerp(out.target.y, MARKET_LOOK_Y, away), TREE_Z)
+}
+
 const right = new THREE.Vector3()
 
 /** Nah vor dem Eingang; im Hochformat bleibt unten Platz für die Karte, im Querformat rechts. */
@@ -261,6 +291,7 @@ export function computePose(input: RigInput, out: Pose): Pose {
   const ahead = input.turn > 0 ? ending + turned - ending * turned : ending
   if (ahead > 0) {
     alongPose(x, 1, aspect, end, scratch)
+    if (input.orbit) marketPose(input.orbit, end, scratch)
     swing(out, scratch, ahead)
   }
   if (input.turn < 0) {

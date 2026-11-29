@@ -5,8 +5,11 @@ import { col } from './palette.ts'
 /** Wo der Weihnachtsmann im Schlitten sitzt (relativ zum Schlitten). */
 export const SANTA_SEAT = new THREE.Vector3(-0.15, 1.05, 0)
 
-/** Schlitten mit Sack und zwei Rentieren; fährt in +x-Richtung, Ursprung unter der Sitzbank. */
-export function buildSleigh(): THREE.BufferGeometry {
+/**
+ * Schlitten mit Sack und zwei Rentieren; fährt in +x-Richtung, Ursprung unter der Sitzbank.
+ * Ohne `withReindeer` steht er geparkt da (auf dem Weihnachtsmarkt).
+ */
+export function buildSleigh(withReindeer = true): THREE.BufferGeometry {
   const b = new Builder()
   const red = col('#c8312b')
   const redDark = col('#9c2420')
@@ -33,6 +36,8 @@ export function buildSleigh(): THREE.BufferGeometry {
   b.sphere(-0.48, 1.12, 0, 0.36, 0.42, 0.36, col('#8a5a2e'))
   b.box(-0.36, 1.3, 0.2, 0.22, 0.2, 0.2, col('#3f8a4f'))
   b.box(-0.6, 1.36, -0.12, 0.2, 0.18, 0.2, col('#3f6fb5'))
+
+  if (!withReindeer) return b.batch.build('lit')
 
   // Zwei Rentiere im Galopp
   for (const [x, nose] of [[2.3, col('#5b3a26')], [3.6, col('#ff3b2f')]] as const) {

@@ -14,6 +14,7 @@ import {
 import type { Entrance, Pose, RigInput, StreetEnd } from './cameraRig.ts'
 import { GATE_HEIGHT } from './gate.ts'
 import { createStreetLayout } from './houseSpec.ts'
+import { MARKET_WALK_RADIUS } from './marketLayout.ts'
 import { ROAD_CENTER_Z, STREET_LANTERN_Z, TREE_HEIGHT, TREE_Z } from './world.ts'
 
 const PORTRAIT = 390 / 844
@@ -202,5 +203,44 @@ describe('Blick durch die Häuserlücke', () => {
         expect(atZ(gap.position.z).position.distanceTo(gap.position)).toBeCloseTo(0)
       }
     }
+  })
+})
+
+describe('Rundgang über den Weihnachtsmarkt', () => {
+  const atTree = (orbit: number, aspect = PORTRAIT) =>
+    pose({ x: maxPanX(aspect, END, true), turn: 0, aspect, orbit })
+
+  it('beginnt genau am Ankunftsort vor dem Baum', () => {
+    for (const aspect of [PORTRAIT, LANDSCAPE]) {
+      const arrival = atTree(0, aspect)
+      const step = atTree(1e-4, aspect)
+      expect(step.position.distanceTo(arrival.position)).toBeLessThan(0.01)
+      expect(step.target.distanceTo(arrival.target)).toBeLessThan(0.01)
+    }
+  })
+
+  it('geht im Kreis um den Baum, ohne ihm oder dem Tor zu nahe zu kommen', () => {
+    for (let i = 0; i <= 72; i++) {
+      const { position, target } = atTree((i / 72) * Math.PI * 2)
+      const fromTree = Math.hypot(position.x - END.treeX, position.z - TREE_Z)
+      expect(fromTree).toBeGreaterThan(11)
+      expect(fromTree).toBeLessThan(MARKET_WALK_RADIUS + 0.01)
+      expect(position.x).toBeGreaterThan(END.gateX + 0.5)
+      expect(target.x).toBeCloseTo(END.treeX)
+      expect(target.z).toBeCloseTo(TREE_Z)
+    }
+  })
+
+  it('steht an den Stationen auf dem Rundgang und schaut auf den Baum', () => {
+    const { position } = atTree(Math.PI / 2)
+    expect(position.x).toBeCloseTo(END.treeX)
+    expect(position.z).toBeCloseTo(TREE_Z + MARKET_WALK_RADIUS)
+  })
+
+  it('kommt nach einer ganzen Runde wieder am Ankunftsort an', () => {
+    const arrival = atTree(0)
+    const around = atTree(Math.PI * 2)
+    expect(around.position.distanceTo(arrival.position)).toBeLessThan(1e-6)
+    expect(around.target.distanceTo(arrival.target)).toBeLessThan(1e-6)
   })
 })

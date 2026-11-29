@@ -81,6 +81,10 @@ export interface AppState {
   sceneFailed: boolean
   /** Name des Easter Eggs, auf das die Kamera gerade zoomt – sonst null. */
   inspecting: string | null
+  /** Auf dem Weihnachtsmarkt: die Bude, vor der man gerade steht – sonst null. */
+  marketSpot: string | null
+  /** Schon einmal über den Markt gebummelt? Dann braucht es keinen Hinweis mehr. */
+  marketStrolled: boolean
 }
 
 export const useStore = create<AppState>()(() => ({
@@ -108,6 +112,8 @@ export const useStore = create<AppState>()(() => ({
   look: 0,
   sceneFailed: false,
   inspecting: null,
+  marketSpot: null,
+  marketStrolled: false,
 }))
 
 type CalendarSlice = Pick<AppState, 'unlockedDays' | 'progress'> & { mode?: CalendarMode }

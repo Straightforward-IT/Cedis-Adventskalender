@@ -6,6 +6,7 @@ import { Builder } from './batch.ts'
 import { GARAGE_AFTER_DAY } from './houseSpec.ts'
 import type { StreetLayout } from './houseSpec.ts'
 import { addGarage } from './garage.ts'
+import { MARKET_CLEARING } from './marketLayout.ts'
 import { createGlowMaterial } from './materials.ts'
 import type { TimeUniform } from './materials.ts'
 import { BERRY, BULB_COLORS, GOLD, IRON, PINE, SNOW, WOOD, WOOD_DARK, col } from './palette.ts'
@@ -35,7 +36,8 @@ function addGround(builders: Builders, layout: StreetLayout): void {
   const snow = col(SNOW)
   const road = col('#cdd4ea')
   const kerb = col('#bcc4dc')
-  const roadEnd = layout.treeX
+  // Die Fahrbahn endet am Rand des Platzes – dahinter liegt der Weihnachtsmarkt.
+  const roadEnd = layout.gateX + 5
   const roadLength = roadEnd - ROAD_START_X
   const roadMiddle = (roadEnd + ROAD_START_X) / 2
 
@@ -67,7 +69,7 @@ function addGround(builders: Builders, layout: StreetLayout): void {
   }
 }
 
-function addStreetLantern({ solid, glow, halo, rnd }: Builders, x: number, z: number): void {
+export function addStreetLantern({ solid, glow, halo, rnd }: Builders, x: number, z: number): void {
   const iron = col(IRON)
   const warm = col(LANTERN_LIGHT)
   // Laternen gehen – wie die Lichterketten – erst nach Haus 3 an.
@@ -98,10 +100,11 @@ export function streetLanternXs(layout: StreetLayout): number[] {
 
 function addLanterns(builders: Builders, layout: StreetLayout): void {
   for (const x of streetLanternXs(layout)) addStreetLantern(builders, x, STREET_LANTERN_Z)
-  // Rund um den Platz – aber nicht direkt vor dem Baum
+  // Rund um den Platz: zwei rahmen den Blick vom Tor auf den Baum, die übrigen stehen
+  // zwischen den Buden des Weihnachtsmarkts am Rundgang.
   for (const degrees of [20, 160, 200, 250, 290, 340]) {
     const angle = (degrees * Math.PI) / 180
-    const radius = PLAZA_RADIUS - 1.6
+    const radius = degrees === 160 || degrees === 200 ? PLAZA_RADIUS - 1.6 : 13
     addStreetLantern(builders, layout.treeX + Math.cos(angle) * radius, TREE_Z + Math.sin(angle) * radius)
   }
 }
@@ -257,10 +260,10 @@ function createForest(layout: StreetLayout, material: THREE.Material, rnd: Rando
       height: rnd.range(4.5, 9.5),
     })
   }
-  // Hinter dem Platz dichter, als Kulisse für den Baum
+  // Hinter dem Weihnachtsmarkt dichter, als Kulisse für den Baum
   for (let i = 0; i < 26; i++) {
     const angle = Math.PI + 0.25 + rnd.range(0, Math.PI - 0.5)
-    const radius = PLAZA_RADIUS + 2 + rnd.range(0, 7)
+    const radius = MARKET_CLEARING + 0.5 + rnd.range(0, 7)
     trees.push({
       x: layout.treeX + Math.cos(angle) * radius,
       z: TREE_Z + Math.sin(angle) * radius,
@@ -288,6 +291,8 @@ function createForest(layout: StreetLayout, material: THREE.Material, rnd: Rando
     const shadeAmount = rnd.range(0.74, 1)
     // Den Baum direkt am linken Torpfeiler auslassen; die übrigen Bäume behalten ihre Zufallswerte.
     if (Math.abs(tree.x - layout.gateX) < 2 && tree.z > 0 && tree.z < ROAD_CENTER_Z - 1) return
+    // Auf der Lichtung rund um den großen Baum steht der Weihnachtsmarkt.
+    if (Math.hypot(tree.x - layout.treeX, tree.z - TREE_Z) < MARKET_CLEARING) return
     forest.setMatrixAt(visibleTrees, matrix)
     forest.setColorAt(visibleTrees, tint.setRGB(shadeAmount * 0.92, shadeAmount * 0.96, shadeAmount))
     if (tree.afterHouse === SKI_HOUSE_DAY) {
