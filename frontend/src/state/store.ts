@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import type { SnowReport } from '../api/types.ts'
+import type { CalendarInfo, CalendarMode, SnowReport } from '../api/types.ts'
 import { DEFAULT_CALENDAR_YEAR, TOTAL_DAYS } from '../lib/calendar.ts'
 import { emptyProgress } from '../lib/storage.ts'
 import type { Progress } from '../lib/storage.ts'
@@ -37,6 +37,14 @@ export type HouseStatus =
   | 'completed'
 
 export interface AppState {
+  /** Der Kalender dieser Seite (Name, Gruß, Modus, Ort) – null, solange er lädt. */
+  calendar: CalendarInfo | null
+  /** Den Kalender gibt es nicht (falscher oder gelöschter Link). */
+  calendarMissing: boolean
+  /** Mit QR-Codes und Boxen oder nur digital (dann genügt das Datum). */
+  mode: CalendarMode
+  /** Das Schnee-o-Meter nutzt den Standort des Geräts statt des Kalender-Orts. */
+  usingMyLocation: boolean
   /** Heutiges Datum in Berlin (JJJJ-MM-TT) – vom Server, sonst von der Geräteuhr. */
   today: string
   calendarYear: number
@@ -76,6 +84,10 @@ export interface AppState {
 }
 
 export const useStore = create<AppState>()(() => ({
+  calendar: null,
+  calendarMissing: false,
+  mode: 'physical',
+  usingMyLocation: false,
   today: '',
   calendarYear: DEFAULT_CALENDAR_YEAR,
   unlockedDays: 0,
@@ -98,11 +110,12 @@ export const useStore = create<AppState>()(() => ({
   inspecting: null,
 }))
 
-type CalendarSlice = Pick<AppState, 'unlockedDays' | 'progress'>
+type CalendarSlice = Pick<AppState, 'unlockedDays' | 'progress'> & { mode?: CalendarMode }
 
 export function houseStatus(state: CalendarSlice, day: number): HouseStatus {
   if (day > state.unlockedDays) return 'locked'
-  if (!state.progress.keys[day]) return 'available'
+  // Ohne QR-Codes braucht es keinen Schlüssel – das Datum genügt.
+  if (state.mode !== 'digital' && !state.progress.keys[day]) return 'available'
   return state.progress.completed[day] ? 'completed' : 'unlocked'
 }
 

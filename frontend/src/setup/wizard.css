@@ -1,0 +1,224 @@
+/* Einrichtung Schritt für Schritt – die 3D-Straße läuft im Hintergrund mit. */
+
+.wizard {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  background: linear-gradient(var(--night), var(--dusk));
+}
+
+/* Die Kamera gehört hier der Einrichtung – kein Wischen, kein Antippen von Häusern. */
+.wizard .street {
+  pointer-events: none;
+}
+
+.wizard__shade {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    linear-gradient(rgb(34 38 79 / 0.55), transparent 28%),
+    linear-gradient(transparent 55%, rgb(34 38 79 / 0.35));
+}
+
+.wizard__title {
+  position: absolute;
+  top: calc(var(--safe-top) + 18px);
+  left: calc(var(--safe-left) + 20px);
+  right: calc(var(--safe-right) + 20px);
+  color: var(--cream);
+  text-shadow: 0 2px 14px rgb(24 20 54 / 0.7);
+  pointer-events: none;
+}
+
+.wizard__title h1 {
+  font-size: clamp(1.5rem, 5.5vw, 2.4rem);
+  animation: wizard-fade 0.6s ease both;
+}
+
+.wizard__title p {
+  max-width: 34ch;
+  margin-top: 6px;
+  font-weight: 700;
+  white-space: pre-line;
+  opacity: 0.92;
+}
+
+.wizard__card {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  max-width: 520px;
+  max-height: min(78vh, 640px);
+  margin: 0 auto;
+  padding: 22px 22px calc(var(--safe-bottom) + 20px);
+  overflow-y: auto;
+  border-radius: 30px 30px 0 0;
+  background: var(--cream);
+  box-shadow: 0 -10px 40px rgb(24 20 54 / 0.38);
+  -webkit-user-select: text;
+  user-select: text;
+  touch-action: auto;
+  animation: wizard-step 0.45s cubic-bezier(0.2, 0.9, 0.3, 1.08) both;
+}
+
+@keyframes wizard-step {
+  from {
+    opacity: 0;
+    transform: translateY(24px);
+  }
+}
+
+@keyframes wizard-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+.wizard__form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.wizard__card h2 {
+  font-size: 1.45rem;
+}
+
+.wizard__eyebrow {
+  color: var(--berry);
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: 0.85rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.wizard__text {
+  color: var(--cocoa-soft);
+}
+
+.wizard__text a {
+  color: var(--berry-dark);
+  font-weight: 700;
+}
+
+.wizard__hint {
+  color: var(--cocoa-soft);
+  font-size: 0.9rem;
+}
+
+.wizard__notice {
+  padding: 10px 14px;
+  border-radius: 14px;
+  background: rgb(232 176 74 / 0.2);
+  font-weight: 700;
+}
+
+.wizard__dots {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.wizard__dots li {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: rgb(75 51 43 / 0.16);
+  transition: background 0.3s, transform 0.3s;
+}
+
+.wizard__dots li[data-state='done'] {
+  background: var(--gold);
+}
+
+.wizard__dots li[data-state='current'] {
+  background: var(--berry);
+  transform: scale(1.35);
+}
+
+.wizard__nav {
+  display: flex;
+  gap: 10px;
+  margin-top: 4px;
+}
+
+.wizard__nav .button {
+  flex: 1;
+}
+
+.wizard__nav .button--quiet {
+  flex: 0 0 auto;
+}
+
+.wizard__summary {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+}
+
+.wizard__summary div {
+  display: grid;
+  grid-template-columns: 88px 1fr;
+  gap: 10px;
+}
+
+.wizard__summary dt {
+  color: var(--cocoa-soft);
+  font-weight: 700;
+}
+
+.wizard__summary dd {
+  margin: 0;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+
+.wizard__own summary {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  color: var(--cocoa-soft);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+/* Auf großen Bildschirmen schwebt die Karte rechts neben der Straße. */
+@media (min-width: 900px) {
+  .wizard__card {
+    left: auto;
+    right: calc(var(--safe-right) + 32px);
+    bottom: auto;
+    top: 50%;
+    translate: 0 -50%;
+    width: 400px;
+    max-height: calc(100vh - 64px);
+    margin: 0;
+    padding: 26px;
+    border-radius: 30px;
+  }
+
+  .wizard__title {
+    top: 32px;
+    left: 40px;
+    right: 480px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wizard__card,
+  .wizard__title h1 {
+    animation: none;
+  }
+}

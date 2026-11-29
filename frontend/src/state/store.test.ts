@@ -32,3 +32,12 @@ describe('highlightedDay', () => {
     expect(highlightedDay(calendar(7, [7], [7]))).toBeNull()
   })
 })
+
+describe('houseStatus ohne QR-Codes', () => {
+  it('öffnet Häuser allein nach dem Datum', () => {
+    const state = { unlockedDays: 5, progress: emptyProgress(), mode: 'digital' as const }
+    expect(houseStatus(state, 5)).toBe('unlocked')
+    expect(houseStatus(state, 6)).toBe('locked')
+    expect(houseStatus({ ...state, progress: { ...emptyProgress(), completed: { 5: 'x' } } }, 5)).toBe('completed')
+  })
+})

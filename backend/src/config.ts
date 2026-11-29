@@ -12,11 +12,19 @@ export interface Config {
   /** Erlaubte Ursprünge – genaue Adressen oder Muster aus CORS_ORIGINS mit `*`. */
   corsOrigins: (string | RegExp)[]
   frontendUrl: string
-  /** Eigene Belohnungstexte pro Tag (aus REWARDS_JSON). */
+  /** Eigene Belohnungstexte pro Tag (aus REWARDS_JSON) – gelten für den bisherigen Einzel-Kalender. */
   rewardMessages: Record<number, string>
+  /** MongoDB-Verbindung. Ohne Angabe liegen neue Kalender nur im Arbeitsspeicher (nur Entwicklung). */
+  mongodbUri: string | null
+  /** Cloudflare Turnstile – ohne Angabe wird beim Anlegen nicht geprüft. */
+  turnstileSecret: string | null
+  /** ID des bisherigen Kalenders, dessen Schlüssel aus QR_SECRET stammen. Leer = keiner. */
+  legacyCalendarId: string | null
+  legacyRecipientName: string
 }
 
 export const DEFAULT_CALENDAR_YEAR = 2026
+export const DEFAULT_LEGACY_CALENDAR_ID = 'weihnachtsstrasse'
 /** Lokaler Port (24.12.) – auf Heroku gibt die Umgebung den Port vor. */
 export const DEFAULT_PORT = 2412
 const DEFAULT_FRONTEND_URL = 'https://adventskalender.bleck.it'
@@ -66,7 +74,14 @@ function parseRewards(raw: string | undefined): Record<number, string> {
 export function loadConfig(env: Env = process.env): Config {
   const isProduction = env.NODE_ENV === 'production'
 
+  const legacyCalendarId =
+    env.LEGACY_CALENDAR_ID === undefined ? DEFAULT_LEGACY_CALENDAR_ID : env.LEGACY_CALENDAR_ID.trim() || null
+  if (legacyCalendarId !== null && !/^[0-9a-z-]{3,40}$/.test(legacyCalendarId)) {
+    throw new Error('LEGACY_CALENDAR_ID darf nur aus a–z, 0–9 und - bestehen (3–40 Zeichen).')
+  }
+
   const secret = env.QR_SECRET?.trim() ?? ''
+  // Aus dem Geheimnis stammen die QR-Codes aller Kalender – ohne es passt kein gedruckter Code.
   if (isProduction && secret.length < 16) {
     throw new Error('QR_SECRET fehlt oder ist zu kurz (mindestens 16 Zeichen).')
   }
@@ -110,5 +125,9 @@ export function loadConfig(env: Env = process.env): Config {
     corsOrigins,
     frontendUrl,
     rewardMessages: parseRewards(env.REWARDS_JSON),
+    mongodbUri: env.MONGODB_URI?.trim() || null,
+    turnstileSecret: env.TURNSTILE_SECRET?.trim() || null,
+    legacyCalendarId,
+    legacyRecipientName: env.LEGACY_RECIPIENT_NAME?.trim() ?? '',
   }
 }

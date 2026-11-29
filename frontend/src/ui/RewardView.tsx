@@ -28,19 +28,20 @@ function Gift({ open }: { open: boolean }) {
   )
 }
 
-/** Nach dem Minispiel: Die Überraschung wird enthüllt – jetzt darf die echte Box geöffnet werden. */
+/** Nach dem Minispiel: Die Überraschung wird enthüllt – mit QR-Codes darf jetzt die echte Box geöffnet werden. */
 export function RewardView({ day, onReplay }: { day: number; onReplay(): void }) {
   const [reward, setReward] = useState<Reward | null>(null)
 
   useEffect(() => {
     let cancelled = false
+    const { mode, progress } = useStore.getState()
     const fallback: Reward = {
       day,
       title: `Türchen ${day}`,
-      message: `Geschafft! Jetzt darfst du Box ${day} öffnen.`,
+      message: mode === 'digital' ? 'Geschafft! Das Türchen ist offen.' : `Geschafft! Jetzt darfst du Box ${day} öffnen.`,
     }
-    const key = useStore.getState().progress.keys[day]
-    const request = key ? fetchReward(day, key) : Promise.resolve(fallback)
+    const key = progress.keys[day]
+    const request = key || mode === 'digital' ? fetchReward(day, key ?? '') : Promise.resolve(fallback)
     request
       .catch(() => fallback)
       .then((result) => {

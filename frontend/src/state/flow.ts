@@ -1,5 +1,5 @@
-import { fetchSnow, fetchStatus, unlockHouse } from '../api/client.ts'
-import type { UnlockResult } from '../api/types.ts'
+import { ApiError, fetchCalendar, fetchSnow, findDoor, setCalendarId, syncProgress, unlockHouse } from '../api/client.ts'
+import type { SnowLocation, UnlockResult } from '../api/types.ts'
 import {
   DEFAULT_CALENDAR_YEAR,
   TOTAL_DAYS,
@@ -9,12 +9,21 @@ import {
 } from '../lib/calendar.ts'
 import { GATE_DAY, isGate, placeName, placeTitle } from '../lib/places.ts'
 import { isDevPreview } from '../lib/devPreview.ts'
-import { loadProgress, loadSelfies, saveProgress, storeSelfie } from '../lib/storage.ts'
+import { rememberCalendar, takePendingToken } from '../lib/route.ts'
+import {
+  loadProgress,
+  loadSelfies,
+  mergeProgress,
+  parseProgress,
+  saveProgress,
+  storeSelfie,
+  selectCalendarStorage,
+} from '../lib/storage.ts'
 import type { Progress } from '../lib/storage.ts'
-import { extractToken, normalizeKey, parseToken } from '../lib/token.ts'
+import { extractToken, normalizeKey, parseDoorCode, parseToken } from '../lib/token.ts'
 import type { DoorToken } from '../lib/token.ts'
 import { minigameFor } from '../minigames/registry.ts'
-import type { StreetScene } from '../scene/StreetScene.ts'
+import type { LookDirection, StreetScene } from '../scene/StreetScene.ts'
 import { useStore } from './store.ts'
 
 /*
@@ -34,6 +43,39 @@ let scene: StreetScene | null = null
 /** Die 3D-Szene meldet sich hier an, sobald sie steht (und mit null wieder ab). */
 export function attachScene(next: StreetScene | null): void {
   scene = next
+  if (next && pendingShot) applyShot(next, pendingShot)
+}
+
+/** Ein Kamerablick für die Einrichtung: vor ein Haus, nah an eine Tür, oder zum Baum. */
+export interface CameraShot {
+  day?: number
+  look?: LookDirection
+  /** Nah an den Eingang dieses Hauses heran. */
+  focus?: number
+  /** Durchs (offene) Tor bis zum Weihnachtsbaum. */
+  tree?: boolean
+  /** Der Weihnachtsmann fliegt vorbei. */
+  santa?: boolean
+}
+
+let pendingShot: CameraShot | null = null
+
+function applyShot(target: StreetScene, shot: CameraShot): void {
+  if (shot.focus !== undefined) {
+    target.focusHouse(shot.focus)
+    return
+  }
+  target.focusHouse(null)
+  if (shot.tree) target.goToTree()
+  else if (shot.day !== undefined) target.goToHouse(shot.day)
+  target.look(shot.look ?? 0)
+  if (shot.santa) target.flySanta()
+}
+
+/** Fährt die Kamera zu einem Blick – auch wenn die Szene noch lädt (dann sobald sie steht). */
+export function frameShot(shot: CameraShot): void {
+  pendingShot = shot
+  if (scene) applyShot(scene, shot)
 }
 
 const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
@@ -41,7 +83,56 @@ const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, 
 function updateProgress(change: (progress: Progress) => Progress): void {
   const progress = change(getState().progress)
   setState({ progress })
-  if (!isDevPreview()) saveProgress(progress)
+  if (!isDevPreview()) {
+    saveProgress(progress)
+    scheduleSync()
+  }
+}
+
+// ------------------------------------------------------------ Abgleich
+
+/*
+ * Der Fortschritt liegt lokal (sofort, auch offline) und auf dem Server (für andere Geräte).
+ * Nach jeder Änderung wird kurz gewartet und dann der ganze Stand geschickt; der Server führt
+ * ihn mit dem gespeicherten zusammen und schickt das Ergebnis zurück.
+ */
+const SYNC_DELAY_MS = 1200
+const SYNC_RETRY_MS = 30_000
+let syncTimer: ReturnType<typeof setTimeout> | undefined
+let syncing = false
+let syncAgain = false
+let syncEnabled = false
+
+function scheduleSync(delay = SYNC_DELAY_MS): void {
+  if (!syncEnabled) return
+  clearTimeout(syncTimer)
+  syncTimer = setTimeout(() => void pushProgress(), delay)
+}
+
+async function pushProgress(): Promise<void> {
+  if (syncing) {
+    syncAgain = true
+    return
+  }
+  syncing = true
+  try {
+    const remote = parseProgress(await syncProgress(getState().progress))
+    // Während der Anfrage kann sich lokal etwas getan haben – das bleibt erhalten.
+    const current = getState().progress
+    const merged = mergeProgress(remote, current)
+    if (JSON.stringify(merged) !== JSON.stringify(current)) {
+      setState({ progress: merged })
+      saveProgress(merged)
+    }
+  } catch {
+    scheduleSync(SYNC_RETRY_MS)
+  } finally {
+    syncing = false
+    if (syncAgain) {
+      syncAgain = false
+      scheduleSync(0)
+    }
+  }
 }
 
 // --------------------------------------------------------------- Start
@@ -66,14 +157,24 @@ async function loadStatus(): Promise<void> {
   for (const pause of [0, 2500, 6000]) {
     if (pause > 0) await wait(pause)
     try {
-      const status = await fetchStatus()
+      const { calendar, status } = await fetchCalendar()
       const before = getState()
       setState({
+        calendar,
+        mode: calendar.mode,
         today: status.today,
         calendarYear: status.calendarYear,
         unlockedDays: status.unlockedDays,
         synced: true,
       })
+      if (!before.calendar) {
+        // Ab jetzt öffnen gescannte QR-Codes auf diesem Gerät diesen Kalender.
+        rememberCalendar(calendar.id)
+        // Erst jetzt steht der Ort fest – und der Server kennt den Kalender.
+        syncEnabled = true
+        void pushProgress()
+        void refreshSnow()
+      }
       // Wich die Geräteuhr vom Server ab, steht die Kamera noch vor dem falschen Haus.
       const moved = status.unlockedDays !== before.unlockedDays
       if (moved && !interacted && before.phase === 'street' && before.focusedDay === null) {
@@ -87,7 +188,11 @@ async function loadStatus(): Promise<void> {
         statusTimer = setTimeout(() => void refreshStatus(), delay)
       }
       return
-    } catch {
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 404) {
+        setState({ calendarMissing: true })
+        return
+      }
       // nächster Versuch
     }
   }
@@ -100,35 +205,127 @@ function refreshStatus(): Promise<void> {
   return statusRequest
 }
 
-async function refreshSnow(): Promise<void> {
+// ------------------------------------------------------- Schnee-o-Meter
+
+/** Merkt sich auf diesem Gerät, dass der eigene Standort fürs Schnee-o-Meter genutzt werden darf. */
+const MY_LOCATION_KEY = 'weihnachtsstrasse:standort'
+let myLocation: SnowLocation | null = null
+
+function rememberMyLocation(enabled: boolean): void {
   try {
-    setState({ snow: await fetchSnow() })
+    if (enabled) localStorage.setItem(MY_LOCATION_KEY, '1')
+    else localStorage.removeItem(MY_LOCATION_KEY)
+  } catch {
+    // dann eben nur für diese Sitzung
+  }
+}
+
+function wantsMyLocation(): boolean {
+  try {
+    return localStorage.getItem(MY_LOCATION_KEY) === '1'
+  } catch {
+    return false
+  }
+}
+
+function currentPosition(): Promise<SnowLocation> {
+  return new Promise((resolve, reject) => {
+    if (!('geolocation' in navigator)) {
+      reject(new Error('Kein Standort verfügbar'))
+      return
+    }
+    navigator.geolocation.getCurrentPosition(
+      // Grob genügt – auf ca. 1 km gerundet, genauer verlässt der Standort das Gerät nie.
+      (position) =>
+        resolve({
+          label: 'deinem Ort',
+          lat: Math.round(position.coords.latitude * 100) / 100,
+          lon: Math.round(position.coords.longitude * 100) / 100,
+        }),
+      reject,
+      { enableHighAccuracy: false, maximumAge: 60 * 60_000, timeout: 15_000 },
+    )
+  })
+}
+
+async function refreshSnow(): Promise<void> {
+  const location = myLocation ?? getState().calendar?.snow ?? null
+  try {
+    setState({ snow: await fetchSnow(location) })
   } catch {
     // Das Schnee-o-Meter zeigt dann einfach keinen Wert.
   }
 }
 
+/** Auf Wunsch (Knopf im Schnee-o-Meter): Schneechance am eigenen Standort. Fragt den Browser um Erlaubnis. */
+export async function enableMyLocation(): Promise<boolean> {
+  try {
+    myLocation = await currentPosition()
+  } catch {
+    showToast('Ohne Standort bleibt das Schnee-o-Meter beim Ort des Kalenders.')
+    return false
+  }
+  rememberMyLocation(true)
+  setState({ usingMyLocation: true })
+  await refreshSnow()
+  return true
+}
+
+export function forgetMyLocation(): void {
+  myLocation = null
+  rememberMyLocation(false)
+  setState({ usingMyLocation: false })
+  void refreshSnow()
+}
+
+/** Hat der Besucher den Standort schon einmal erlaubt, wird er ohne erneute Nachfrage genutzt. */
+async function restoreMyLocation(): Promise<void> {
+  if (!wantsMyLocation()) return
+  try {
+    const permission = await navigator.permissions?.query({ name: 'geolocation' })
+    if (permission && permission.state !== 'granted') return
+    myLocation = await currentPosition()
+    setState({ usingMyLocation: true })
+    if (getState().calendar) void refreshSnow()
+  } catch {
+    // dann der Ort des Kalenders
+  }
+}
+
+// --------------------------------------------------------------- Start
+
 let started = false
 
-export function bootstrap(): void {
+/** Startet den Kalender mit dieser ID. `legacy`: der bisherige Einzel-Kalender. */
+export function bootstrap(calendarId: string, legacy = false): void {
   if (isDevPreview()) return
   if (started) return
   started = true
+
+  setCalendarId(calendarId)
+  selectCalendarStorage(calendarId, legacy)
 
   const today = berlinToday(new Date())
   setState({
     progress: loadProgress(),
     today,
     unlockedDays: unlockedDaysOn(today, DEFAULT_CALENDAR_YEAR),
-    pendingToken: takeTokenFromAddress(),
+    pendingToken: takeTokenFromAddress() ?? takePendingToken(),
   })
   void loadSelfies().then((stored) => setState((state) => ({ selfies: { ...stored, ...state.selfies } })))
   void refreshStatus()
-  void refreshSnow()
+  void restoreMyLocation()
 
   setInterval(() => void refreshSnow(), SNOW_REFRESH_MS)
   document.addEventListener('visibilitychange', () => {
-    if (!document.hidden) void refreshStatus()
+    if (document.hidden) {
+      // Beim Wegwechseln sofort sichern statt auf den Timer zu warten.
+      if (syncTimer !== undefined) scheduleSync(0)
+      return
+    }
+    void refreshStatus()
+    // Was auf anderen Geräten passiert ist, mitnehmen.
+    scheduleSync(0)
   })
 }
 
@@ -207,7 +404,7 @@ function explain(result: Exclude<UnlockResult, { ok: true }>, day: number): stri
     case 'locked':
       return `Nicht so schnell! ${placeTitle(day)} öffnet erst am ${formatDay(day)}.`
     case 'invalid_key':
-      return `Dieser Schlüssel passt nicht ${isGate(day) ? 'zum Tor' : `zu Haus ${day}`}. Hast du die richtige Box erwischt?`
+      return `Dieser Code passt nicht ${isGate(day) ? 'zum Tor' : `zu Haus ${day}`}. Hast du die richtige Box erwischt?`
     case 'rate_limited':
       return 'Das waren zu viele Versuche. Warte bitte einen Moment.'
     case 'offline':
@@ -253,8 +450,40 @@ export async function submitToken(token: DoorToken): Promise<void> {
   else setState({ modal: { kind: 'selfie', day, enterAfter: true } })
 }
 
-/** Text aus dem QR-Scanner. Liefert false, wenn darin kein Türschlüssel steckt. */
+/**
+ * Ein Farbmuster oder dreistelliger Code: Der Server sagt, zu welchem Haus er gehört – dann geht
+ * es weiter wie mit einem Schlüssel.
+ */
+async function submitDoor(door: { code: string } | { pattern: string }, expectedDay: number): Promise<void> {
+  if (getState().phase !== 'street' || getState().verifyingDay !== null) return
+  setState({ modal: null, verifyingDay: expectedDay, notice: null })
+  const result = await findDoor(door, expectedDay)
+  setState({ verifyingDay: null })
+  if (!result.ok) {
+    const day = result.reason === 'locked' ? result.day : expectedDay
+    selectHouse(day)
+    setState({ notice: { day, tone: result.reason === 'locked' ? 'info' : 'error', text: explain(result, day) } })
+    return
+  }
+  if (result.day !== expectedDay) {
+    showToast(`Das ist der Code für ${placeName(result.day)} – ich bringe dich hin.`)
+    visitHouse(result.day)
+  }
+  await submitToken({ day: result.day, key: result.code })
+}
+
+/** Ein im Scanner erkanntes Farbmuster. */
+export function submitPattern(pattern: string, expectedDay: number): void {
+  void submitDoor({ pattern }, expectedDay)
+}
+
+/** Text aus dem Scanner. Liefert false, wenn darin kein Türschlüssel steckt. */
 export function submitScan(text: string, expectedDay: number): boolean {
+  const code = parseDoorCode(text)
+  if (code) {
+    void submitDoor({ code }, expectedDay)
+    return true
+  }
   const token = extractToken(text)
   if (!token) return false
   if (token.day !== expectedDay) {
@@ -264,9 +493,11 @@ export function submitScan(text: string, expectedDay: number): boolean {
   return true
 }
 
-/** Abgetippter Schlüssel (steht unter dem QR-Code), falls die Kamera nicht will. */
+/** Abgetippter Code (drei Ziffern – oder der lange Schlüssel alter QR-Codes), falls die Kamera nicht will. */
 export function submitTypedKey(day: number, input: string): void {
-  void submitToken({ day, key: normalizeKey(input) })
+  const code = parseDoorCode(input)
+  if (code) void submitDoor({ code }, day)
+  else void submitToken({ day, key: normalizeKey(input) })
 }
 
 // -------------------------------------------------------------- Selfie
@@ -288,7 +519,8 @@ export function finishSelfie(dataUrl: string | null): void {
 /** Die Tür geht auf, die Kamera fährt ins Licht, dann erscheint das Innere des Hauses. */
 export async function enterHouse(day: number): Promise<void> {
   const state = getState()
-  if (state.phase !== 'street' || state.verifyingDay !== null || !state.progress.keys[day] || day > state.unlockedDays) return
+  const needsKey = state.mode !== 'digital' && !state.progress.keys[day]
+  if (state.phase !== 'street' || state.verifyingDay !== null || needsKey || day > state.unlockedDays) return
   if (minigameFor(day).layout === 'outdoor') {
     scene?.setPaused(true)
     setState({ phase: 'inside', insideDay: day, focusedDay: day, modal: null, notice: null })

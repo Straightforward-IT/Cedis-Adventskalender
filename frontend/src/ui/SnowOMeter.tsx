@@ -1,5 +1,6 @@
 import { useId, useState } from 'react'
 import type { SnowReport } from '../api/types.ts'
+import { enableMyLocation, forgetMyLocation } from '../state/flow.ts'
 import { useStore } from '../state/store.ts'
 
 const decimal = new Intl.NumberFormat('de-DE', { maximumFractionDigits: 1 })
@@ -50,9 +51,11 @@ function SnowGlobe({ percent }: { percent: number }) {
   )
 }
 
-/** Zeigt, mit welcher Wahrscheinlichkeit es heute in Hamburg schneit. */
+/** Zeigt, mit welcher Wahrscheinlichkeit es heute am Ort des Kalenders (oder am eigenen Standort) schneit. */
 export function SnowOMeter() {
   const snow = useStore((state) => state.snow)
+  const usingMyLocation = useStore((state) => state.usingMyLocation)
+  const [locating, setLocating] = useState(false)
   const [open, setOpen] = useState(false)
   const percent = snow?.probability ?? 0
   const warmth = snow ? temperature(snow) : null
@@ -64,7 +67,7 @@ export function SnowOMeter() {
         className="chip snow__chip"
         aria-expanded={open}
         aria-label={
-          snow ? `Schnee-o-Meter: ${percent} Prozent Schneechance heute in Hamburg` : 'Schnee-o-Meter'
+          snow ? `Schnee-o-Meter: ${percent} Prozent Schneechance heute in ${snow.location}` : 'Schnee-o-Meter'
         }
         onClick={() => setOpen(!open)}
       >
@@ -107,6 +110,29 @@ export function SnowOMeter() {
               </>
             ) : (
               <p className="snow__verdict">Der Wetterfrosch meldet sich gerade nicht. Schau später noch einmal vorbei.</p>
+            )}
+            {usingMyLocation ? (
+              <button type="button" className="link" onClick={forgetMyLocation}>
+                Wieder den Ort des Kalenders zeigen
+              </button>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  className="button button--quiet"
+                  disabled={locating}
+                  onClick={() => {
+                    setLocating(true)
+                    void enableMyLocation().finally(() => setLocating(false))
+                  }}
+                >
+                  {locating ? 'Standort wird gesucht …' : 'Schnee an meinem Standort'}
+                </button>
+                <p className="snow__privacy">
+                  Dein Browser fragt einmal nach. Der Standort wird nur grob (auf ca. 1 km) für die Wettervorhersage
+                  genutzt und nicht gespeichert.
+                </p>
+              </>
             )}
           </div>
         </>

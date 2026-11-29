@@ -79,6 +79,24 @@
   border-radius: 20px;
 }
 
+/* Persönlicher Gruß der schenkenden Person – bis zum ersten Wischen. */
+.hud__greeting {
+  align-self: center;
+  max-width: min(360px, 100%);
+  margin-top: auto;
+  padding: 12px 18px;
+  border-radius: 20px;
+  background: rgb(34 38 79 / 0.62);
+  color: var(--cream);
+  font-weight: 700;
+  text-align: center;
+  white-space: pre-line;
+}
+
+.hud__greeting + .hud__hint {
+  margin-top: 10px;
+}
+
 @keyframes hint-sway {
   0%,
   100% {
@@ -309,6 +327,22 @@
 .snow__source {
   color: var(--cocoa-soft);
   font-size: 0.74rem;
+}
+
+.snow__card .button--quiet {
+  margin-top: 10px;
+  width: 100%;
+}
+
+.snow__card .link {
+  margin-top: 6px;
+  font-size: 0.85rem;
+}
+
+.snow__privacy {
+  margin-top: 6px;
+  color: var(--cocoa-soft);
+  font-size: 0.72rem;
 }
 
 /* ---------------------------------------------------------------- Toast */

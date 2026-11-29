@@ -112,13 +112,10 @@ DEBUG_DATE=2026-12-12
 
 ### Schlüssel zum Testen
 
-```sh
-npm run qr
-```
-
-erzeugt die 24 QR-Codes samt Druckbogen in `backend/qr-codes/`. Ohne `QR_SECRET` passen sie zum
-lokalen Server. Unter jedem QR-Code steht der Schlüssel – im Scanner über „Code eintippen“
-eingeben oder den Link direkt öffnen, z. B. `http://localhost:5180/?k=5.WZ861Q6B7G`.
+Auf `http://localhost:5180/` einen Kalender anlegen und in dessen Verwaltung den Druckbogen öffnen –
+die Plättchen passen zum lokalen Server (ohne `QR_SECRET` gilt ein Entwicklungs-Geheimnis). Zum
+Scannen den Bogen auf dem Bildschirm zeigen und mit dem Handy abfilmen, oder die drei Ziffern
+unten auf einem Plättchen über „Code eintippen“ eingeben.
 
 ### Auf dem Handy testen
 
@@ -134,11 +131,15 @@ npx cloudflared tunnel --url http://localhost:5180
 
 | Variable        | Bedeutung                                                                                   |
 | --------------- | ------------------------------------------------------------------------------------------- |
-| `QR_SECRET`     | Geheimnis für die Türschlüssel. In Produktion Pflicht, mindestens 16 Zeichen.               |
+| `MONGODB_URI`   | MongoDB-Atlas-Verbindung inkl. Datenbankname (`…mongodb.net/adventskalender?…`). In Produktion Pflicht. Lokal ohne Angabe: Kalender nur im Arbeitsspeicher. |
+| `TURNSTILE_SECRET` | Optional: Cloudflare-Turnstile-Geheimnis – schützt das Anlegen neuer Kalender vor Bots. |
+| `LEGACY_CALENDAR_ID` | ID des bisherigen Einzel-Kalenders (Standard `weihnachtsstrasse`, leer = keiner).      |
+| `LEGACY_RECIPIENT_NAME` | Optional: Name im Titel des bisherigen Kalenders.                                   |
+| `QR_SECRET`     | Geheimnis, aus dem die 24 QR-Schlüssel (für alle Kalender gleich) stammen. In Produktion Pflicht, mindestens 16 Zeichen. **Nie ändern** – sonst passt kein gedruckter Code mehr. |
 | `CALENDAR_YEAR` | Jahr des Kalenders (Standard: 2026).                                                        |
 | `FRONTEND_URL`  | Adresse der App – steht in den QR-Codes und ist als Herkunft für API-Aufrufe erlaubt.       |
 | `CORS_ORIGINS`  | Optional: weitere erlaubte Herkünfte, kommagetrennt.                                        |
-| `REWARDS_JSON`  | Optional: eigene Belohnungstexte, z. B. `{"1":"In Box 1 wartet etwas Süßes!"}`.             |
+| `REWARDS_JSON`  | Optional: Belohnungstexte des bisherigen Kalenders, z. B. `{"1":"In Box 1 wartet etwas Süßes!"}`. Neue Kalender pflegen ihre Texte in der Verwaltung. |
 | `DEBUG_DATE`    | Nur zum Testen: tut so, als wäre heute dieses Datum (`JJJJ-MM-TT`).                         |
 | `PORT`          | Port der API (lokal 2412, Heroku setzt ihn selbst).                                         |
 
@@ -147,6 +148,47 @@ npx cloudflared tunnel --url http://localhost:5180
 | Variable       | Bedeutung                                                                    |
 | -------------- | ---------------------------------------------------------------------------- |
 | `VITE_API_URL` | Adresse des Backends auf Heroku. Lokal leer lassen – Vite leitet `/api` um.  |
+| `VITE_PUBLIC_URL` | Feste öffentliche Adresse (`https://adventskalender.bleck.it`) – steht in Links und QR-Codes. Ohne Angabe: die gerade geöffnete Adresse. |
+| `VITE_TURNSTILE_SITEKEY` | Optional: öffentlicher Turnstile-Schlüssel (passend zu `TURNSTILE_SECRET`). |
+| `VITE_LEGACY_CALENDAR_ID` | Optional, wie `LEGACY_CALENDAR_ID` (Standard `weihnachtsstrasse`). |
+
+## Mehrere Kalender
+
+Auf der Startseite (`/`) richtet man Schritt für Schritt eine Straße für jemanden ein – die 3D-Straße
+läuft im Hintergrund mit, und jeder Schritt zeigt sie aus einem anderen Blickwinkel: Name, Gruß,
+Ort fürs Schnee-o-Meter, Modus, Zusammenfassung. Danach gibt es zwei Links:
+
+| Seite | Adresse | Wofür |
+| --- | --- | --- |
+| Kalender | `/c/<id>` | Für die beschenkte Person. Die zufällige ID ist der Zugang. |
+| Verwaltung | `/c/<id>/verwalten#<schlüssel>` | Nur für die schenkende Person: Texte, Ort, Modus, Belohnungen. |
+| Druckbogen | `/c/<id>/druckbogen#<schlüssel>` | Die 24 QR-Codes zum Ausdrucken. |
+
+- **Plättchen statt QR-Codes:** Jede Box trägt ein 2,5-cm-Plättchen im Stil der App – dunkelblauer
+  Nachthimmel, cremefarbener Rand, 4 × 4 abgerundete Quadrate in Rot, Grün, Gold und Creme
+  (`frontend/src/lib/doorPattern.ts`).
+  - Die vier Ecken sind immer Rot (oben links), Grün (oben rechts), Gold (unten rechts) und Creme
+    (unten links): Daran erkennt der Scanner, wie herum das Plättchen gehalten wird, und gleicht die
+    Farben an das Licht im Raum an.
+  - Die 12 übrigen Felder sind das Muster: genau dreimal jede Farbe. Die 24 Muster unterscheiden sich
+    in mindestens 6 Feldern; der Server ordnet ein gelesenes Muster dem nächsten zu und verzeiht bis
+    zu 2 falsch gelesene Felder.
+  - Muster und dreistellige Ziffern-Codes (klein unten auf dem Plättchen, zum Abtippen) stammen aus
+    `QR_SECRET` – für alle Kalender gleich. `QR_SECRET` darf deshalb nie geändert werden.
+  - Gescannt wird **in der App** („Code scannen“). Der Druckbogen liegt in der Verwaltung jedes
+    Kalenders (in Farbe, 100 % Skalierung, 7 × 4 auf A4).
+- **Alte QR-Codes** des ersten Kalenders gelten weiter: In der App gescannt (`zxing-wasm`), oder
+  mit der Kamera-App (`/?k=…`), dann öffnet sich das Haus im Kalender, der auf dem Gerät zuletzt
+  offen war.
+- **Modus „Mit Plättchen & Boxen“**: Ein Haus öffnet erst mit seinem gescannten Code.
+  **„Nur digital“**: Das Datum genügt. Der Modus lässt sich jederzeit umstellen.
+- **Fortschritt** liegt lokal und wird mit dem Server abgeglichen (Vereinigung, nichts geht
+  verloren) – so geht es auf einem zweiten Gerät weiter. Selfies bleiben auf dem Gerät.
+- **Schnee-o-Meter**: Ort des Kalenders, oder auf Knopfdruck der eigene Standort (auf ca. 1 km
+  gerundet, nur für die Wetterabfrage).
+- **Bisheriger Kalender**: heißt jetzt `/c/weihnachtsstrasse` und braucht keine Datenbank. Geräte
+  mit altem Fortschritt werden automatisch dorthin geleitet. Wer auf so einem Gerät die
+  Startseite sehen will: `/?neu`.
 
 ## Veröffentlichen
 
@@ -180,9 +222,14 @@ So wurde die App angelegt:
 ```sh
 heroku create cedis-adventskalender --region eu
 heroku config:set QR_SECRET="$(openssl rand -base64 32)" CALENDAR_YEAR=2026 \
+  MONGODB_URI="mongodb+srv://<user>:<passwort>@<cluster>.mongodb.net/adventskalender?retryWrites=true&w=majority" \
   FRONTEND_URL=https://adventskalender.bleck.it \
   CORS_ORIGINS="https://adventskalender.bleck.it,https://cedis-adventskalender.*.workers.dev,https://*-cedis-adventskalender.*.workers.dev"
 ```
+
+MongoDB Atlas: Unter *Network Access* muss `0.0.0.0/0` erlaubt sein – Heroku-Dynos haben keine
+festen IP-Adressen. Ohne Freigabe bricht der TLS-Handshake mit „tlsv1 alert internal error“ ab.
+Ist die Datenbank nicht erreichbar, läuft der bisherige Kalender trotzdem weiter.
 
 Heroku baut von der Wurzel des Repositorys: `heroku-postbuild` in der `package.json` kompiliert
 das Backend, die `Procfile` startet es. In `CORS_ORIGINS` steht `*` für genau einen Namensteil
@@ -207,17 +254,12 @@ Danach unter *Einstellungen → Domains & Routen* `adventskalender.bleck.it` hin
 
 Probelauf ohne Hochladen: `cd frontend && npm run build && npx wrangler deploy --dry-run`.
 
-### QR-Codes für die Boxen drucken
+### Plättchen für die Boxen drucken
 
-Die Codes müssen mit **demselben** Geheimnis erzeugt werden, das auf Heroku liegt:
-
-```sh
-heroku config:get QR_SECRET        # in backend/.env als QR_SECRET eintragen
-npm run qr                         # backend/qr-codes/druckbogen.html öffnen und drucken
-```
-
-Wer später neue Codes braucht (etwa fürs nächste Jahr), ändert `QR_SECRET` – die alten Codes
-passen dann nicht mehr.
+Der Druckbogen in der Verwaltung (`/c/<id>/druckbogen#…`) zeigt die 24 Plättchen. Weil sie für alle
+Kalender gleich sind, passt der Bogen aus jedem Kalender. In Farbe mit 100 % Skalierung drucken
+und an der feinen Linie ausschneiden. Ein neues `QR_SECRET` würde jedes gedruckte Plättchen
+ungültig machen.
 
 ## Minispiel hinzufügen
 
@@ -260,11 +302,10 @@ Jedes Spiel wird erst geladen, wenn sein Haus betreten wird.
 | `npm test`      | Tests beider Teile                                  |
 | `npm run lint`  | Code prüfen (oxlint)                                |
 | `npm run build` | Beide Teile bauen (inklusive Typprüfung)            |
-| `npm run qr`    | QR-Codes und Druckbogen erzeugen                    |
 
 ## Gut zu wissen
 
-- **Fortschritt gilt pro Gerät.** Auf einem zweiten Handy müssen die Boxen erneut gescannt werden.
+- **Fortschritt wird mit dem Server abgeglichen** – auf einem zweiten Handy geht es weiter. Nur Selfies bleiben auf dem Gerät.
   Safari auf dem iPhone räumt außerdem die Daten von Seiten auf, die sieben Tage lang nicht besucht
   wurden – dann genügt ein erneuter Scan.
 - **Die Straße ändern:** `STREET_SEED` in `frontend/src/scene/houseSpec.ts` würfelt alle 24 Häuser neu.

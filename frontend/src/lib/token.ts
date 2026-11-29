@@ -16,7 +16,7 @@ export function normalizeKey(input: string): string {
 }
 
 export function parseToken(token: string): DoorToken | null {
-  const match = /^(\d{1,2})\.([0-9A-Za-z-]{4,32})$/.exec(token.trim())
+  const match = /^(\d{1,2})\.([0-9A-Za-z-]{3,32})$/.exec(token.trim())
   if (!match) return null
   const day = Number(match[1])
   return isValidDay(day) ? { day, key: normalizeKey(match[2]) } : null
@@ -32,6 +32,12 @@ export function extractToken(text: string): DoorToken | null {
     // kein URL – dann vielleicht der nackte Schlüssel
   }
   return parseToken(trimmed)
+}
+
+/** Der dreistellige Türcode aus dem 10×10-Data-Matrix-Muster (oder abgetippt). */
+export function parseDoorCode(text: string): string | null {
+  const code = text.trim().replace(/[\s-]/g, '')
+  return /^\d{3}$/.test(code) ? code : null
 }
 
 /** Für die Anzeige und zum Vergleichen mit dem Aufdruck: `ABCDE-FGHJK`. */

@@ -1,0 +1,273 @@
+/* Seiten zum Anlegen und Verwalten – normale, scrollbare Formulare über dem Nachthimmel. */
+
+.setup {
+  position: fixed;
+  inset: 0;
+  overflow-y: auto;
+  padding: calc(24px + var(--safe-top)) 16px calc(32px + var(--safe-bottom));
+  background: radial-gradient(120% 70% at 50% 0%, var(--dusk), var(--night));
+  -webkit-user-select: text;
+  user-select: text;
+  touch-action: auto;
+}
+
+.setup__card {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  max-width: 560px;
+  margin: 0 auto 20px;
+  padding: 28px 24px;
+  border-radius: var(--radius);
+  background: var(--cream);
+  box-shadow: var(--shadow);
+}
+
+.setup__card--quiet {
+  background: var(--paper);
+}
+
+.setup__card h1 {
+  font-size: clamp(1.6rem, 5vw, 2.1rem);
+}
+
+.setup__card h2 {
+  font-size: 1.2rem;
+}
+
+.setup__eyebrow {
+  color: var(--berry);
+  font-family: var(--font-display);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  font-size: 0.85rem;
+}
+
+.setup__lead {
+  color: var(--cocoa-soft);
+}
+
+.setup form {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.setup__submit {
+  align-self: stretch;
+}
+
+.setup__error {
+  padding: 10px 14px;
+  border-radius: 14px;
+  background: rgb(194 72 60 / 0.12);
+  color: var(--berry-dark);
+  font-weight: 700;
+}
+
+.setup__ok {
+  color: var(--pine);
+  font-weight: 700;
+}
+
+.setup__next {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 16px;
+  border-radius: 18px;
+  background: rgb(63 111 87 / 0.1);
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.field > label,
+.field > legend,
+.field > summary {
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: 1.05rem;
+}
+
+.field__hint {
+  color: var(--cocoa-soft);
+  font-size: 0.9rem;
+}
+
+:is(.setup, .wizard) input:not([type='radio']),
+:is(.setup, .wizard) textarea {
+  width: 100%;
+  min-height: 48px;
+  padding: 10px 14px;
+  border: 2px solid rgb(75 51 43 / 0.18);
+  border-radius: 14px;
+  background: #fff;
+  color: var(--cocoa);
+  font: inherit;
+}
+
+:is(.setup, .wizard) textarea {
+  resize: vertical;
+}
+
+:is(.setup, .wizard) input:focus,
+:is(.setup, .wizard) textarea:focus {
+  border-color: var(--gold);
+  outline: none;
+}
+
+.places {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 4px;
+  list-style: none;
+  border-radius: 14px;
+  background: #fff;
+  box-shadow: 0 6px 18px rgb(24 20 54 / 0.12);
+}
+
+.places button {
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  text-align: left;
+}
+
+.places button:hover,
+.places button:focus-visible {
+  background: var(--paper);
+}
+
+.places span {
+  color: var(--cocoa-soft);
+  font-size: 0.9rem;
+}
+
+.modes {
+  gap: 10px;
+}
+
+.mode {
+  display: flex;
+  gap: 12px;
+  padding: 14px;
+  border: 2px solid rgb(75 51 43 / 0.14);
+  border-radius: 18px;
+  cursor: pointer;
+}
+
+.mode[data-checked='true'] {
+  border-color: var(--berry);
+  background: rgb(194 72 60 / 0.06);
+}
+
+.mode input {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  margin-top: 2px;
+  accent-color: var(--berry);
+}
+
+.mode > span {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.mode > span > span {
+  color: var(--cocoa-soft);
+  font-size: 0.92rem;
+}
+
+.copy {
+  display: flex;
+  gap: 8px;
+}
+
+.copy input {
+  flex: 1;
+  min-width: 0;
+  font-family: ui-monospace, monospace;
+  font-size: 0.85rem !important;
+}
+
+.copy .button {
+  flex: none;
+}
+
+.rewards summary {
+  cursor: pointer;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+}
+
+.reward-row {
+  display: grid;
+  grid-template-columns: 72px 1fr;
+  align-items: center;
+  gap: 10px;
+  font-weight: 700;
+  font-size: 0.9rem;
+}
+
+.own {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.own li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 14px;
+}
+
+.own strong {
+  flex: 1 1 140px;
+}
+
+.own a,
+.setup a.link {
+  color: var(--berry-dark);
+  font-weight: 700;
+}
+
+.setup a.link {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+}
+
+.setup a.button {
+  text-decoration: none;
+}
+
+.turnstile {
+  min-height: 65px;
+}
+
+.missing {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+}

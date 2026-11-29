@@ -1,0 +1,83 @@
+/* Druckbogen: 4 × 6 Codes auf A4. */
+
+@page {
+  size: A4;
+  margin: 10mm;
+}
+
+.print-page {
+  min-height: 100%;
+  padding: 16px;
+  overflow-y: auto;
+  background: #fff;
+  color: #3b2a25;
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+html:has(.print-page),
+html:has(.print-page) body {
+  overflow: auto;
+  background: #fff;
+}
+
+.print-page__header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  max-width: 190mm;
+  margin: 0 auto 16px;
+}
+
+.print-page__header p {
+  color: #7a655c;
+}
+
+/* 7 × 4 Plättchen à 2,5 cm (mit 2 mm Abstand zum Ausschneiden) passen auf eine A4-Seite. */
+.sheet {
+  display: grid;
+  grid-template-columns: repeat(7, 25mm);
+  grid-auto-rows: 25mm;
+  gap: 2mm;
+  justify-content: center;
+  margin: 0 auto;
+}
+
+.sheet figure {
+  margin: 0;
+  break-inside: avoid;
+}
+
+.sheet__code svg {
+  display: block;
+  width: 25mm;
+  height: 25mm;
+}
+
+/* Farben exakt drucken – manche Browser hellen Hintergründe sonst auf oder lassen sie weg. */
+.sheet {
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+
+@media (max-width: 520px) {
+  .sheet {
+    grid-template-columns: repeat(4, 25mm);
+  }
+}
+
+@media print {
+  .print-page {
+    padding: 0;
+  }
+
+  .print-page__header {
+    display: none;
+  }
+
+  .sheet {
+    grid-template-columns: repeat(7, 25mm);
+  }
+}

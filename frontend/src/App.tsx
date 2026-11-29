@@ -16,6 +16,27 @@ export default function App({ initialInteriorStage = 'game' }: { initialInterior
   const phase = useStore((state) => state.phase)
   const insideDay = useStore((state) => state.insideDay)
   const modal = useStore((state) => state.modal)
+  const missing = useStore((state) => state.calendarMissing)
+
+  if (missing) {
+    return (
+      <main className="app">
+        <div className="missing">
+          <section className="panel" aria-label="Kalender nicht gefunden">
+            <h2>Diesen Kalender gibt es nicht</h2>
+            <p className="panel__text">
+              Prüfe bitte den Link – vielleicht fehlt ein Zeichen. Oder leg selbst einen Kalender an.
+            </p>
+            <div className="panel__actions">
+              <a className="button" href="/?neu">
+                Eigenen Kalender anlegen
+              </a>
+            </div>
+          </section>
+        </div>
+      </main>
+    )
+  }
 
   return (
     <main className="app">

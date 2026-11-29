@@ -105,7 +105,7 @@ describe('Vorschau-Isolation', () => {
   })
 
   it('startet ohne Browserdaten oder Serverabfragen', () => {
-    bootstrap()
+    bootstrap('vorschau')
     expect(storage.loadProgress).not.toHaveBeenCalled()
     expect(storage.loadSelfies).not.toHaveBeenCalled()
     expect(fetch).not.toHaveBeenCalled()

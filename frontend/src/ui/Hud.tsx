@@ -40,12 +40,13 @@ function subtitle(today: string, calendarYear: number, unlockedDays: number): st
 function ProgressStrip() {
   const unlockedDays = useStore((state) => state.unlockedDays)
   const progress = useStore((state) => state.progress)
+  const mode = useStore((state) => state.mode)
   const place = useStore((state) => state.place)
 
   return (
     <nav className="strip" aria-label="Häuser und Tor der Weihnachtsstraße">
       {DAYS.map((day) => {
-        const status = houseStatus({ unlockedDays, progress }, day)
+        const status = houseStatus({ unlockedDays, progress, mode }, day)
         const near = day === place
         return (
           <button
@@ -93,6 +94,8 @@ export function Hud() {
   const place = useStore((state) => state.place)
   const look = useStore((state) => state.look)
   const sceneFailed = useStore((state) => state.sceneFailed)
+  const recipientName = useStore((state) => state.calendar?.recipientName ?? '')
+  const greeting = useStore((state) => state.calendar?.greeting ?? '')
   const todaysHouse = adventDay(today, calendarYear) === null ? null : unlockedDays
 
   // Am Tor schaut die Kamera ohnehin zum Baum – dort dreht der Knopf den Blick zurück zur Straße.
@@ -113,7 +116,7 @@ export function Hud() {
     <div className="hud" data-visible={visible} inert={!visible}>
       <header className="hud__top">
         <div className="hud__title">
-          <h1>Weihnachtsstraße</h1>
+          <h1>{recipientName ? `${recipientName}s Weihnachtsstraße` : 'Weihnachtsstraße'}</h1>
           <p>
             {place === TREE_PLACE
               ? 'Frohe Weihnachten!'
@@ -133,10 +136,13 @@ export function Hud() {
         </p>
       ) : (
         !hintSeen && (
-          <p className="hud__hint">
-            <IconArrows />
-            Wische, um die Straße entlangzugehen
-          </p>
+          <>
+            {greeting && <p className="hud__greeting">{greeting}</p>}
+            <p className="hud__hint">
+              <IconArrows />
+              Wische, um die Straße entlangzugehen
+            </p>
+          </>
         )
       )}
 

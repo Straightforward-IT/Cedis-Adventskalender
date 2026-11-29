@@ -43,6 +43,7 @@ export function HousePanel() {
   const calendarYear = useStore((state) => state.calendarYear)
   const unlockedDays = useStore((state) => state.unlockedDays)
   const progress = useStore((state) => state.progress)
+  const mode = useStore((state) => state.mode)
   const selfies = useStore((state) => state.selfies)
   const pendingToken = useStore((state) => state.pendingToken)
   const verifyingDay = useStore((state) => state.verifyingDay)
@@ -53,7 +54,7 @@ export function HousePanel() {
   const gate = isGate(day)
   const outdoor = minigameFor(day).layout === 'outdoor'
   const text = gate ? GATE_TEXT : HOUSE_TEXT
-  const status = houseStatus({ unlockedDays, progress }, day)
+  const status = houseStatus({ unlockedDays, progress, mode }, day)
   const token = pendingToken?.day === day ? pendingToken : null
   const message = notice?.day === day ? notice : null
   const selfieButton = (
@@ -68,7 +69,7 @@ export function HousePanel() {
     content = (
       <p className="panel__text panel__text--busy" role="status">
         <span className="spinner" aria-hidden="true" />
-        {progress.keys[day] ? 'Die Tür öffnet sich …' : 'Der Schlüssel wird ausprobiert …'}
+        {progress.keys[day] || mode === 'digital' ? 'Die Tür öffnet sich …' : 'Der Schlüssel wird ausprobiert …'}
       </p>
     )
   } else if (status === 'locked') {
@@ -95,11 +96,11 @@ export function HousePanel() {
     ) : (
       <>
         <p className="panel__text">
-          Scanne den QR-Code auf Box {day} – {text.needsKey}
+          Scanne das Plättchen auf Box {day} – {text.needsKey}
         </p>
         <button type="button" className="button" onClick={() => openScanner(day)}>
           <IconQr />
-          QR-Code scannen
+          Code scannen
         </button>
       </>
     )

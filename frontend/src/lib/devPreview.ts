@@ -2,6 +2,8 @@ import { useSyncExternalStore } from 'react'
 
 /** Gemeinsamer Testschlüssel für alle Boxen in der Vorschau. */
 export const PREVIEW_KEY = 'ABCDEFGHJK'
+/** Dreistelliger Testcode – öffnet in der Vorschau das Haus, vor dem man steht. */
+export const PREVIEW_CODE = '123'
 
 /** Nur der Dev-Server oder ein ausdrücklich als Vorschau gebautes Frontend aktiviert /dev. */
 export function isDevPreview(

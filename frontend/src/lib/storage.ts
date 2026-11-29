@@ -1,7 +1,7 @@
 import { createStore, del, entries, set } from 'idb-keyval'
 import { isValidDay } from './calendar.ts'
 
-/** Alles, was sich die App pro Gerät merkt. Es gibt keine Konten und keine Datenbank. */
+/** Alles, was sich die App pro Kalender merkt – lokal als Zwischenspeicher und auf dem Server. */
 export interface Progress {
   /** Türschlüssel der bereits aufgeschlossenen Häuser. */
   keys: Record<number, string>
@@ -14,7 +14,40 @@ export interface Progress {
   squirrels: number
 }
 
-const STORAGE_KEY = 'weihnachtsstrasse:v1'
+/** Schlüssel des bisherigen Einzel-Kalenders (vor den Kalender-IDs). */
+export const LEGACY_STORAGE_KEY = 'weihnachtsstrasse:v1'
+let storageKey = LEGACY_STORAGE_KEY
+let selfieDb = 'weihnachtsstrasse'
+
+/**
+ * Ab jetzt gelten Fortschritt und Selfies für diesen Kalender. Der bisherige Kalender
+ * übernimmt beim ersten Mal den Stand, der noch ohne Kalender-ID gespeichert wurde.
+ */
+export function selectCalendarStorage(
+  calendarId: string,
+  legacy: boolean,
+  storage: Storage | null = defaultStorage(),
+): void {
+  storageKey = `${LEGACY_STORAGE_KEY}:${calendarId}`
+  selfieDb = legacy ? 'weihnachtsstrasse' : `weihnachtsstrasse:${calendarId}`
+  selfieStore = null
+  if (!legacy) return
+  try {
+    const old = storage?.getItem(LEGACY_STORAGE_KEY)
+    if (old && !storage?.getItem(storageKey)) storage?.setItem(storageKey, old)
+  } catch {
+    // ohne Speicher gibt es nichts zu übernehmen
+  }
+}
+
+/** Gibt es noch Fortschritt aus der Zeit vor den Kalender-IDs? */
+export function hasLegacyProgress(storage: Storage | null = defaultStorage()): boolean {
+  try {
+    return Boolean(storage?.getItem(LEGACY_STORAGE_KEY))
+  } catch {
+    return false
+  }
+}
 
 export function emptyProgress(): Progress {
   return { keys: {}, completed: {}, games: {}, hintSeen: false, squirrels: 0 }
@@ -41,28 +74,50 @@ function readDays<T>(value: unknown, accept: (entry: unknown) => entry is T): Re
 const isString = (entry: unknown): entry is string => typeof entry === 'string'
 const isPresent = (entry: unknown): entry is unknown => entry !== undefined
 
+/** Prüft einen Stand von außen (Speicher oder Server) und verwirft alles Unbekannte. */
+export function parseProgress(parsed: unknown): Progress {
+  if (parsed === null || typeof parsed !== 'object') return emptyProgress()
+  const data = parsed as Record<string, unknown>
+  return {
+    keys: readDays(data.keys, isString),
+    completed: readDays(data.completed, isString),
+    games: readDays(data.games, isPresent),
+    hintSeen: data.hintSeen === true,
+    squirrels: Number.isInteger(data.squirrels) && (data.squirrels as number) > 0 ? (data.squirrels as number) : 0,
+  }
+}
+
 export function loadProgress(storage: Storage | null = defaultStorage()): Progress {
   try {
-    const raw = storage?.getItem(STORAGE_KEY)
-    if (!raw) return emptyProgress()
-    const parsed: unknown = JSON.parse(raw)
-    if (parsed === null || typeof parsed !== 'object') return emptyProgress()
-    const data = parsed as Record<string, unknown>
-    return {
-      keys: readDays(data.keys, isString),
-      completed: readDays(data.completed, isString),
-      games: readDays(data.games, isPresent),
-      hintSeen: data.hintSeen === true,
-      squirrels: Number.isInteger(data.squirrels) && (data.squirrels as number) > 0 ? (data.squirrels as number) : 0,
-    }
+    const raw = storage?.getItem(storageKey)
+    return raw ? parseProgress(JSON.parse(raw)) : emptyProgress()
   } catch {
     return emptyProgress()
   }
 }
 
+/**
+ * Führt zwei Stände zusammen, ohne etwas zu verlieren (wie im Backend): Schlüssel und gelöste
+ * Häuser werden vereinigt, der früheste Lösungszeitpunkt gewinnt, Spielstände von `local`.
+ */
+export function mergeProgress(remote: Progress, local: Progress): Progress {
+  const completed: Record<number, string> = { ...local.completed }
+  for (const [day, at] of Object.entries(remote.completed)) {
+    const other = completed[Number(day)]
+    completed[Number(day)] = other === undefined || at < other ? at : other
+  }
+  return {
+    keys: { ...local.keys, ...remote.keys },
+    completed,
+    games: { ...remote.games, ...local.games },
+    hintSeen: remote.hintSeen || local.hintSeen,
+    squirrels: Math.max(remote.squirrels, local.squirrels),
+  }
+}
+
 export function saveProgress(progress: Progress, storage: Storage | null = defaultStorage()): void {
   try {
-    storage?.setItem(STORAGE_KEY, JSON.stringify(progress))
+    storage?.setItem(storageKey, JSON.stringify(progress))
   } catch {
     // Speicher voll oder gesperrt (privater Modus) – dann gilt der Fortschritt nur für diese Sitzung.
   }
@@ -72,7 +127,7 @@ export function saveProgress(progress: Progress, storage: Storage | null = defau
 let selfieStore: ReturnType<typeof createStore> | null = null
 
 function selfies() {
-  selfieStore ??= createStore('weihnachtsstrasse', 'selfies')
+  selfieStore ??= createStore(selfieDb, 'selfies')
   return selfieStore
 }
 

@@ -1,0 +1,294 @@
+import { once } from 'node:events'
+import type { AddressInfo } from 'node:net'
+import { describe, expect, it } from 'vitest'
+import { createApp } from '../src/app.ts'
+import { mergeProgress, emptyProgress } from '../src/calendars.ts'
+import { loadConfig } from '../src/config.ts'
+import { dayForCode, dayForPattern, deriveKey, doorCodes, doorPatterns } from '../src/keys.ts'
+import { createMemoryStore } from '../src/store.ts'
+import type { HumanVerifier } from '../src/turnstile.ts'
+
+const SECRET = 'ein-geheimnis-fuer-die-tests'
+
+type Call = (path: string, init?: RequestInit) => Promise<{ status: number; body: any }>
+
+async function withApi(
+  { now = '2026-12-05T08:00:00Z', env = {}, verifyHuman }: { now?: string; env?: Record<string, string>; verifyHuman?: HumanVerifier },
+  run: (call: Call) => Promise<void>,
+) {
+  const config = loadConfig({ NODE_ENV: 'production', QR_SECRET: SECRET, CALENDAR_YEAR: '2026', ...env })
+  const snow = { get: async () => ({}) as never }
+  const server = createApp({ config, snow, store: createMemoryStore(), verifyHuman, now: () => new Date(now) }).listen(0)
+  await once(server, 'listening')
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+  try {
+    await run(async (path, init) => {
+      const response = await fetch(base + path, init)
+      return { status: response.status, body: await response.json() }
+    })
+  } finally {
+    server.closeAllConnections()
+    server.close()
+  }
+}
+
+const json = (method: string, body: unknown, token?: string): RequestInit => ({
+  method,
+  headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+  body: JSON.stringify(body),
+})
+
+const NEW_CALENDAR = {
+  recipientName: 'Mia',
+  greeting: 'Frohe Weihnachten!',
+  mode: 'physical',
+  snow: { label: 'München', lat: 48.13743, lon: 11.57549 },
+}
+
+async function create(call: Call, overrides: Record<string, unknown> = {}) {
+  const { status, body } = await call('/api/calendars', json('POST', { ...NEW_CALENDAR, ...overrides }))
+  expect(status).toBe(201)
+  return body as { id: string; adminToken: string; calendar: { keys: string[] } }
+}
+
+describe('Kalender anlegen', () => {
+  it('vergibt ID und Verwaltungs-Schlüssel – die QR-Schlüssel sind für alle Kalender gleich', async () => {
+    await withApi({}, async (call) => {
+      const created = await create(call)
+      const other = await create(call)
+      expect(created.id).toMatch(/^[0-9a-z]{12}$/)
+      expect(created.id).not.toBe(other.id)
+      expect(created.adminToken.length).toBeGreaterThan(20)
+      expect(created.calendar.keys).toHaveLength(24)
+      expect(created.calendar.keys).toEqual(other.calendar.keys)
+      // Dieselben Schlüssel wie auf den schon gedruckten Codes des ersten Kalenders.
+      expect(created.calendar.keys[4]).toBe(doorCodes(SECRET)[4])
+      expect(created.calendar).toMatchObject({ recipientName: 'Mia', mode: 'physical', year: 2026 })
+      // Koordinaten werden auf ca. 1 km gerundet.
+      expect(created.calendar).toMatchObject({ snow: { label: 'München', lat: 48.14, lon: 11.58 } })
+    })
+  })
+
+  it('verrät öffentlich weder Schlüssel noch Belohnungen', async () => {
+    await withApi({}, async (call) => {
+      const { id } = await create(call)
+      const { status, body } = await call(`/api/calendars/${id}`)
+      expect(status).toBe(200)
+      expect(body.calendar.keys).toBeUndefined()
+      expect(body.calendar.rewards).toBeUndefined()
+      expect(body.status).toMatchObject({ unlockedDays: 5, calendarYear: 2026 })
+    })
+  })
+
+  it('weist unvollständige Angaben zurück', async () => {
+    await withApi({}, async (call) => {
+      const missingName = await call('/api/calendars', json('POST', { ...NEW_CALENDAR, recipientName: ' ' }))
+      expect(missingName.status).toBe(400)
+      expect(missingName.body).toMatchObject({ error: 'invalid_input', field: 'recipientName' })
+      const badMode = await call('/api/calendars', json('POST', { ...NEW_CALENDAR, mode: 'both' }))
+      expect(badMode.body).toMatchObject({ field: 'mode' })
+    })
+  })
+
+  it('verlangt die Bot-Prüfung, wenn sie eingerichtet ist', async () => {
+    const verifyHuman: HumanVerifier = async (token) => token === 'echt'
+    await withApi({ verifyHuman }, async (call) => {
+      expect((await call('/api/calendars', json('POST', NEW_CALENDAR))).status).toBe(403)
+      expect((await call('/api/calendars', json('POST', { ...NEW_CALENDAR, turnstileToken: 'echt' }))).status).toBe(201)
+    })
+  })
+
+  it('meldet unbekannte Kalender', async () => {
+    await withApi({}, async (call) => {
+      expect((await call('/api/calendars/gibtesnicht12')).status).toBe(404)
+      expect((await call('/api/calendars/..%2f')).status).toBe(404)
+    })
+  })
+})
+
+describe('Verwaltung', () => {
+  it('braucht den Verwaltungs-Schlüssel', async () => {
+    await withApi({}, async (call) => {
+      const { id, adminToken } = await create(call)
+      expect((await call(`/api/calendars/${id}/admin`)).status).toBe(401)
+      expect((await call(`/api/calendars/${id}/admin`, { headers: { Authorization: 'Bearer falsch' } })).status).toBe(401)
+      const ok = await call(`/api/calendars/${id}/admin`, { headers: { Authorization: `Bearer ${adminToken}` } })
+      expect(ok.status).toBe(200)
+      expect(ok.body.calendar.keys).toHaveLength(24)
+    })
+  })
+
+  it('ändert Texte und Modus, aber nie die Schlüssel', async () => {
+    await withApi({}, async (call) => {
+      const { id, adminToken, calendar } = await create(call)
+      const changeKeys = await call(`/api/calendars/${id}/admin`, json('PATCH', { keys: ['X'] }, adminToken))
+      expect(changeKeys.status).toBe(400)
+      expect(changeKeys.body).toEqual({ error: 'keys_are_fixed' })
+
+      const patched = await call(
+        `/api/calendars/${id}/admin`,
+        json('PATCH', { recipientName: 'Mia & Ben', mode: 'digital', rewards: { 3: 'Schau unter dem Sofa!' } }, adminToken),
+      )
+      expect(patched.status).toBe(200)
+      expect(patched.body.calendar).toMatchObject({ recipientName: 'Mia & Ben', mode: 'digital', rewards: { 3: 'Schau unter dem Sofa!' } })
+      expect(patched.body.calendar.keys).toEqual(calendar.keys)
+    })
+  })
+
+  it('lässt den bisherigen Kalender nicht bearbeiten', async () => {
+    await withApi({}, async (call) => {
+      const { status } = await call('/api/calendars/weihnachtsstrasse/admin', { headers: { Authorization: 'Bearer x' } })
+      expect(status).toBe(401)
+    })
+  })
+})
+
+describe('Türen', () => {
+  it('mit QR-Codes: derselbe Code von Haus 3 öffnet Haus 3 in jedem Kalender', async () => {
+    await withApi({}, async (call) => {
+      const a = await create(call)
+      const b = await create(call)
+      const key = deriveKey(SECRET, 3)
+      for (const { id } of [a, b, { id: 'weihnachtsstrasse' }]) {
+        expect((await call(`/api/calendars/${id}/houses/3/unlock`, json('POST', { key }))).body).toEqual({ ok: true, day: 3 })
+      }
+      const wrongDay = await call(`/api/calendars/${a.id}/houses/3/unlock`, json('POST', { key: deriveKey(SECRET, 4) }))
+      expect(wrongDay.body).toEqual({ error: 'invalid_key' })
+      const otherSecret = await call(`/api/calendars/${a.id}/houses/3/unlock`, json('POST', { key: deriveKey('anderes-geheimnis-123', 3) }))
+      expect(otherSecret.status).toBe(403)
+    })
+  })
+
+  it('nur digital: das Datum genügt, der Rest bleibt verschlossen', async () => {
+    await withApi({}, async (call) => {
+      const { id } = await create(call, { mode: 'digital' })
+      expect((await call(`/api/calendars/${id}/houses/5/unlock`, json('POST', {}))).body).toEqual({ ok: true, day: 5 })
+      const reward = await call(`/api/calendars/${id}/houses/5/reward`, json('POST', {}))
+      expect(reward.body.message).not.toContain('Box')
+      const future = await call(`/api/calendars/${id}/houses/6/unlock`, json('POST', {}))
+      expect(future.body).toEqual({ error: 'locked', opensAt: '2026-12-06T00:00:00+01:00' })
+    })
+  })
+
+  it('bisheriger Kalender: gedruckte Codes und eigene Texte gelten weiter', async () => {
+    await withApi({ env: { REWARDS_JSON: JSON.stringify({ 2: 'Lebkuchen!' }) } }, async (call) => {
+      const key = deriveKey(SECRET, 2)
+      expect((await call('/api/calendars/weihnachtsstrasse/houses/2/unlock', json('POST', { key }))).body).toEqual({ ok: true, day: 2 })
+      expect((await call('/api/calendars/weihnachtsstrasse/houses/2/reward', json('POST', { key }))).body.message).toBe('Lebkuchen!')
+      // Alte Adressen ohne Kalender-ID ebenso.
+      expect((await call('/api/houses/2/unlock', json('POST', { key }))).body).toEqual({ ok: true, day: 2 })
+    })
+  })
+
+  it('ohne LEGACY_CALENDAR_ID gibt es keinen bisherigen Kalender', async () => {
+    await withApi({ env: { LEGACY_CALENDAR_ID: '' } }, async (call) => {
+      expect((await call('/api/calendars/weihnachtsstrasse')).status).toBe(404)
+      expect((await call('/api/status')).status).toBe(404)
+    })
+  })
+})
+
+describe('Türcodes (10×10 Data Matrix)', () => {
+  it('sind dreistellig, verschieden und stabil', () => {
+    const codes = doorCodes(SECRET)
+    expect(codes).toHaveLength(24)
+    expect(new Set(codes).size).toBe(24)
+    for (const code of codes) expect(code).toMatch(/^\d{3}$/)
+    expect(doorCodes(SECRET)).toEqual(codes)
+    expect(doorCodes('ein-ganz-anderes-geheimnis')).not.toEqual(codes)
+    expect(dayForCode(SECRET, codes[6])).toBe(7)
+    expect(dayForCode(SECRET, 'abc')).toBeNull()
+  })
+
+  it('verraten beim Scannen ihr Haus – und beachten das Datum', async () => {
+    await withApi({}, async (call) => {
+      const { id } = await create(call)
+      const codes = doorCodes(SECRET)
+      expect((await call(`/api/calendars/${id}/doors`, json('POST', { code: codes[2] }))).body).toEqual({ ok: true, day: 3, code: codes[2] })
+      expect((await call(`/api/calendars/${id}/doors`, json('POST', { code: codes[9] }))).body).toEqual({
+        error: 'locked',
+        day: 10,
+        opensAt: '2026-12-10T00:00:00+01:00',
+      })
+      const unused = Array.from({ length: 1000 }, (_, n) => String(n).padStart(3, '0')).find((c) => !codes.includes(c))
+      expect((await call(`/api/calendars/${id}/doors`, json('POST', { code: unused }))).body).toEqual({ error: 'invalid_key' })
+    })
+  })
+
+  it('öffnen das Haus – alte lange QR-Schlüssel gelten weiter', async () => {
+    await withApi({}, async (call) => {
+      const { id } = await create(call)
+      const code = doorCodes(SECRET)[3]
+      expect((await call(`/api/calendars/${id}/houses/4/unlock`, json('POST', { key: code }))).body).toEqual({ ok: true, day: 4 })
+      expect((await call(`/api/calendars/${id}/houses/4/unlock`, json('POST', { key: deriveKey(SECRET, 4) }))).body).toEqual({ ok: true, day: 4 })
+      expect((await call(`/api/calendars/${id}/houses/5/unlock`, json('POST', { key: code }))).body).toEqual({ error: 'invalid_key' })
+    })
+  })
+})
+
+describe('Farbmuster der Plättchen', () => {
+  it('sind ausgewogen, weit voneinander entfernt und stabil', () => {
+    const patterns = doorPatterns(SECRET)
+    expect(patterns).toHaveLength(24)
+    for (const pattern of patterns) {
+      expect(pattern).toMatch(/^[RGYW]{12}$/)
+      for (const color of 'RGYW') expect(pattern.split(color)).toHaveLength(4)
+    }
+    for (let a = 0; a < 24; a++) {
+      for (let b = a + 1; b < 24; b++) {
+        const distance = [...patterns[a]].filter((c, i) => c !== patterns[b][i]).length
+        expect(distance).toBeGreaterThanOrEqual(6)
+      }
+    }
+    expect(doorPatterns('ein-ganz-anderes-geheimnis')).not.toEqual(patterns)
+  })
+
+  it('verzeiht bis zu zwei falsch gelesene Felder', () => {
+    const pattern = doorPatterns(SECRET)[9]
+    const flip = (p: string, i: number) => p.slice(0, i) + (p[i] === 'R' ? 'G' : 'R') + p.slice(i + 1)
+    expect(dayForPattern(SECRET, pattern)).toBe(10)
+    expect(dayForPattern(SECRET, flip(flip(pattern, 0), 7))).toBe(10)
+    expect(dayForPattern(SECRET, 'RRRRRRRRRRRR')).toBeNull()
+    expect(dayForPattern(SECRET, 'kaputt')).toBeNull()
+  })
+
+  it('öffnet über die Nachschlage-Adresse das richtige Haus', async () => {
+    await withApi({}, async (call) => {
+      const { id, adminToken } = await create(call)
+      const admin = await call(`/api/calendars/${id}/admin`, { headers: { Authorization: `Bearer ${adminToken}` } })
+      expect(admin.body.calendar.patterns).toEqual(doorPatterns(SECRET))
+      const pattern = doorPatterns(SECRET)[1]
+      const found = await call(`/api/calendars/${id}/doors`, json('POST', { pattern }))
+      expect(found.body).toEqual({ ok: true, day: 2, code: doorCodes(SECRET)[1] })
+      const unlock = await call(`/api/calendars/${id}/houses/2/unlock`, json('POST', { key: found.body.code }))
+      expect(unlock.body).toEqual({ ok: true, day: 2 })
+      expect((await call(`/api/calendars/${id}/doors`, json('POST', { pattern: doorPatterns(SECRET)[11] }))).body.error).toBe('locked')
+    })
+  })
+})
+
+describe('Fortschritt', () => {
+  it('wird geräteübergreifend zusammengeführt', async () => {
+    await withApi({}, async (call) => {
+      const { id } = await create(call)
+      const phone = { keys: { 1: 'AAAA' }, completed: { 1: '2026-12-01T10:00:00Z' }, games: { 1: { score: 3 } }, hintSeen: true, squirrels: 2 }
+      const laptop = { keys: { 2: 'BBBB' }, completed: { 2: '2026-12-02T10:00:00Z' }, games: {}, hintSeen: false, squirrels: 1 }
+      await call(`/api/calendars/${id}/progress`, json('PUT', { progress: phone }))
+      const merged = await call(`/api/calendars/${id}/progress`, json('PUT', { progress: laptop }))
+      expect(merged.body.progress).toEqual({
+        keys: { 1: 'AAAA', 2: 'BBBB' },
+        completed: { 1: '2026-12-01T10:00:00Z', 2: '2026-12-02T10:00:00Z' },
+        games: { 1: { score: 3 } },
+        hintSeen: true,
+        squirrels: 2,
+      })
+      expect((await call(`/api/calendars/${id}/progress`)).body.progress).toEqual(merged.body.progress)
+    })
+  })
+
+  it('behält den frühesten Lösungszeitpunkt und ignoriert Unsinn', () => {
+    const stored = { ...emptyProgress(), completed: { 4: '2026-12-04T09:00:00Z' } }
+    const incoming = { ...emptyProgress(), completed: { 4: '2026-12-05T09:00:00Z' } }
+    expect(mergeProgress(stored, incoming).completed[4]).toBe('2026-12-04T09:00:00Z')
+  })
+})

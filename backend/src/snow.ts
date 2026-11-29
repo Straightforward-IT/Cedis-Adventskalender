@@ -1,15 +1,38 @@
 import { berlinDate, formatIsoDate } from './calendar.ts'
 
-/** Hamburg (Rathausmarkt). */
-const LATITUDE = 53.5511
-const LONGITUDE = 9.9937
-const LOCATION = 'Hamburg'
+export interface SnowLocation {
+  label: string
+  lat: number
+  lon: number
+}
 
-const COMMON_QUERY = `latitude=${LATITUDE}&longitude=${LONGITUDE}&timezone=Europe%2FBerlin&forecast_days=1`
+/** Hamburg (Rathausmarkt) – Standard, wenn ein Kalender nichts anderes vorgibt. */
+export const HAMBURG: SnowLocation = { label: 'Hamburg', lat: 53.55, lon: 9.99 }
+
+/** Auf ca. 1 km runden: schützt den genauen Standort und lässt Nachbarn denselben Cache nutzen. */
+export function roundCoordinate(value: number): number {
+  return Math.round(value * 100) / 100
+}
+
+export function isValidLocation(lat: unknown, lon: unknown): boolean {
+  return (
+    typeof lat === 'number' && typeof lon === 'number' &&
+    Number.isFinite(lat) && Number.isFinite(lon) &&
+    Math.abs(lat) <= 90 && Math.abs(lon) <= 180
+  )
+}
+
+const commonQuery = ({ lat, lon }: SnowLocation) =>
+  `latitude=${lat}&longitude=${lon}&timezone=Europe%2FBerlin&forecast_days=1`
 
 /** 40 Modellläufe des DWD-Ensembles – daraus ergibt sich eine echte Wahrscheinlichkeit. */
-export const ENSEMBLE_URL = `https://ensemble-api.open-meteo.com/v1/ensemble?${COMMON_QUERY}&hourly=snowfall&models=icon_seamless`
-export const FORECAST_URL = `https://api.open-meteo.com/v1/forecast?${COMMON_QUERY}&hourly=snowfall,precipitation_probability,temperature_2m&daily=snowfall_sum,temperature_2m_min,temperature_2m_max`
+export const ensembleUrl = (location: SnowLocation) =>
+  `https://ensemble-api.open-meteo.com/v1/ensemble?${commonQuery(location)}&hourly=snowfall&models=icon_seamless`
+export const forecastUrl = (location: SnowLocation) =>
+  `https://api.open-meteo.com/v1/forecast?${commonQuery(location)}&hourly=snowfall,precipitation_probability,temperature_2m&daily=snowfall_sum,temperature_2m_min,temperature_2m_max`
+
+export const ENSEMBLE_URL = ensembleUrl(HAMBURG)
+export const FORECAST_URL = forecastUrl(HAMBURG)
 
 /** Ab dieser Tagesmenge (cm, entspricht ca. 0,1 mm Niederschlag) zählt ein Modelllauf als „es schneit“. */
 export const SNOW_THRESHOLD_CM = 0.07
@@ -30,7 +53,7 @@ export interface SnowReport {
 }
 
 export interface SnowService {
-  get(): Promise<SnowReport>
+  get(location?: SnowLocation): Promise<SnowReport>
 }
 
 function asNumber(value: unknown): number | null {
@@ -141,9 +164,24 @@ export function createSnowService(options: SnowServiceOptions = {}): SnowService
   const retryAfterMs = options.retryAfterMs ?? 60_000
   const timeoutMs = options.timeoutMs ?? 8000
 
-  let cached: { report: SnowReport; fetchedAt: number } | null = null
-  let lastFailureAt = Number.NEGATIVE_INFINITY
-  let inflight: Promise<SnowReport> | null = null
+  interface Slot {
+    cached: { report: SnowReport; fetchedAt: number } | null
+    lastFailureAt: number
+    inflight: Promise<SnowReport> | null
+  }
+  /** Ein Cache pro (gerundetem) Ort. Klein halten – es gibt nur wenige Kalender gleichzeitig. */
+  const slots = new Map<string, Slot>()
+  const MAX_SLOTS = 500
+
+  function slotFor(key: string): Slot {
+    let slot = slots.get(key)
+    if (!slot) {
+      if (slots.size >= MAX_SLOTS) slots.delete(slots.keys().next().value as string)
+      slot = { cached: null, lastFailureAt: Number.NEGATIVE_INFINITY, inflight: null }
+      slots.set(key, slot)
+    }
+    return slot
+  }
 
   async function fetchJson(url: string): Promise<Record<string, unknown>> {
     const response = await fetchImpl(url, { signal: AbortSignal.timeout(timeoutMs) })
@@ -153,10 +191,10 @@ export function createSnowService(options: SnowServiceOptions = {}): SnowService
     return body
   }
 
-  async function load(): Promise<SnowReport> {
+  async function load(location: SnowLocation): Promise<SnowReport> {
     const [ensembleResult, forecastResult] = await Promise.allSettled([
-      fetchJson(ENSEMBLE_URL),
-      fetchJson(FORECAST_URL),
+      fetchJson(ensembleUrl(location)),
+      fetchJson(forecastUrl(location)),
     ])
     const ensemble =
       ensembleResult.status === 'fulfilled'
@@ -168,7 +206,7 @@ export function createSnowService(options: SnowServiceOptions = {}): SnowService
 
     const daily = asRecord(forecast?.daily)
     return {
-      location: LOCATION,
+      location: location.label,
       date: firstDate(daily) ?? formatIsoDate(berlinDate(now())),
       probability,
       snowfallCm: firstNumber(daily, 'snowfall_sum'),
@@ -180,32 +218,38 @@ export function createSnowService(options: SnowServiceOptions = {}): SnowService
   }
 
   return {
-    async get() {
+    async get(requested = HAMBURG) {
+      const location = {
+        label: requested.label,
+        lat: roundCoordinate(requested.lat),
+        lon: roundCoordinate(requested.lon),
+      }
+      const slot = slotFor(`${location.lat},${location.lon},${location.label}`)
       const time = now().getTime()
       const today = formatIsoDate(berlinDate(now()))
-      const usable = cached?.report.date === today ? cached : null
+      const usable = slot.cached?.report.date === today ? slot.cached : null
       if (usable && time - usable.fetchedAt < ttlMs) return usable.report
 
-      if (time - lastFailureAt < retryAfterMs) {
+      if (time - slot.lastFailureAt < retryAfterMs) {
         if (usable) return { ...usable.report, stale: true }
         throw new Error('Wetterdaten sind gerade nicht erreichbar')
       }
 
-      inflight ??= load()
+      slot.inflight ??= load(location)
         .then((report) => {
-          cached = { report, fetchedAt: now().getTime() }
+          slot.cached = { report, fetchedAt: now().getTime() }
           return report
         })
         .catch((error: unknown) => {
-          lastFailureAt = now().getTime()
+          slot.lastFailureAt = now().getTime()
           throw error
         })
         .finally(() => {
-          inflight = null
+          slot.inflight = null
         })
 
       try {
-        return await inflight
+        return await slot.inflight
       } catch (error) {
         if (usable) return { ...usable.report, stale: true }
         throw error

@@ -36,6 +36,15 @@
         "cd frontend && npx vite --port 5191 --strictPort"
       ],
       "port": 5191
+    },
+    {
+      "name": "weihnachtsstrasse-memory",
+      "runtimeExecutable": "sh",
+      "runtimeArgs": [
+        "-c",
+        "MONGODB_URI= PORT=2412 npm run dev"
+      ],
+      "port": 5180
     }
   ]
 }

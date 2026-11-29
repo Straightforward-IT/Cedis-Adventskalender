@@ -32,3 +32,37 @@ export type UnlockResult =
   | { ok: true }
   | { ok: false; reason: 'invalid_key' | 'rate_limited' | 'offline' }
   | { ok: false; reason: 'locked'; opensAt: string | null }
+
+export type CalendarMode = 'physical' | 'digital'
+
+export interface SnowLocation {
+  label: string
+  lat: number
+  lon: number
+}
+
+/** Was die beschenkte Person über ihren Kalender erfährt. */
+export interface CalendarInfo {
+  id: string
+  recipientName: string
+  greeting: string
+  mode: CalendarMode
+  year: number
+  snow: SnowLocation
+}
+
+/** Für die Verwaltung: zusätzlich die festen Schlüssel und eigene Belohnungstexte. */
+export interface CalendarAdmin extends CalendarInfo {
+  /** Die 24 Ziffern-Codes (Index 0 = Haus 1) – für alle Kalender gleich. */
+  keys: string[]
+  /** Die 24 Farbmuster der Plättchen – für alle Kalender gleich. */
+  patterns: string[]
+  rewards: Record<number, string>
+  createdAt: string
+}
+
+/** Antwort auf einen gescannten Türcode: zu welchem Haus er gehört. */
+export type DoorLookup =
+  | { ok: true; day: number; code: string }
+  | { ok: false; reason: 'invalid_key' | 'rate_limited' | 'offline' }
+  | { ok: false; reason: 'locked'; day: number; opensAt: string | null }

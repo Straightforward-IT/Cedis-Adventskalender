@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { emptyProgress, loadProgress, saveProgress } from './storage.ts'
+import { emptyProgress, loadProgress, mergeProgress, saveProgress, selectCalendarStorage } from './storage.ts'
 import type { Progress } from './storage.ts'
 
 /** Minimaler Ersatz für localStorage. */
@@ -62,5 +62,29 @@ describe('Fortschritt speichern', () => {
       throw new Error('QuotaExceededError')
     }
     expect(() => saveProgress(emptyProgress(), storage)).not.toThrow()
+  })
+})
+
+describe('mergeProgress', () => {
+  it('vereinigt zwei Geräte ohne Verlust', () => {
+    const remote = { ...emptyProgress(), keys: { 1: 'A' }, completed: { 1: '2026-12-01' }, squirrels: 4 }
+    const local = { ...emptyProgress(), keys: { 2: 'B' }, completed: { 1: '2026-12-03', 2: '2026-12-02' }, hintSeen: true }
+    expect(mergeProgress(remote, local)).toEqual({
+      keys: { 1: 'A', 2: 'B' },
+      completed: { 1: '2026-12-01', 2: '2026-12-02' },
+      games: {},
+      hintSeen: true,
+      squirrels: 4,
+    })
+  })
+})
+
+describe('selectCalendarStorage', () => {
+  it('übernimmt beim bisherigen Kalender den alten Stand einmalig', () => {
+    const storage = fakeStorage({ 'weihnachtsstrasse:v1': JSON.stringify({ hintSeen: true }) })
+    selectCalendarStorage('weihnachtsstrasse', true, storage)
+    expect(loadProgress(storage).hintSeen).toBe(true)
+    selectCalendarStorage('neuerkalender', false, storage)
+    expect(loadProgress(storage).hintSeen).toBe(false)
   })
 })

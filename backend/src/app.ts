@@ -1,6 +1,6 @@
 import cors from 'cors'
 import express from 'express'
-import type { ErrorRequestHandler, Express, Request, Response } from 'express'
+import type { ErrorRequestHandler, Express, NextFunction, Request, Response } from 'express'
 import { rateLimit } from 'express-rate-limit'
 import {
   TOTAL_DAYS,
@@ -10,18 +10,68 @@ import {
   opensAt,
   unlockedDays,
 } from './calendar.ts'
+import {
+  InputError,
+  adminView,
+  emptyProgress,
+  isValidCalendarId,
+  newAdminToken,
+  parseCreateInput,
+  parsePatch,
+  parseProgress,
+  publicView,
+  randomId,
+  universalKeys,
+  universalPatterns,
+  verifyAdminToken,
+} from './calendars.ts'
+import type { CalendarRecord } from './calendars.ts'
 import type { Config } from './config.ts'
-import { verifyKey } from './keys.ts'
+import { dayForCode, dayForPattern, verifyKey } from './keys.ts'
 import { rewardFor } from './rewards.ts'
+import { HAMBURG, isValidLocation } from './snow.ts'
 import type { SnowService } from './snow.ts'
+import { createMemoryStore, withLegacyCalendar } from './store.ts'
+import type { CalendarStore } from './store.ts'
+import { createTurnstileVerifier } from './turnstile.ts'
+import type { HumanVerifier } from './turnstile.ts'
 
 export interface AppDependencies {
   config: Config
   snow: SnowService
+  store?: CalendarStore
+  verifyHuman?: HumanVerifier
   now?: () => Date
 }
 
-export function createApp({ config, snow, now = () => new Date() }: AppDependencies): Express {
+/** Der bisherige Einzel-Kalender: Einstellungen aus den Umgebungsvariablen, Texte aus REWARDS_JSON. */
+export function legacyCalendar(config: Config): CalendarRecord | null {
+  if (!config.legacyCalendarId) return null
+  return {
+    id: config.legacyCalendarId,
+    adminTokenHash: '',
+    recipientName: config.legacyRecipientName,
+    greeting: '',
+    mode: 'physical',
+    year: config.calendarYear,
+    snow: HAMBURG,
+    rewards: config.rewardMessages,
+    createdAt: new Date(Date.UTC(config.calendarYear, 10, 1)),
+  }
+}
+
+export function createApp({
+  config,
+  snow,
+  store: baseStore = createMemoryStore(),
+  verifyHuman = createTurnstileVerifier(config.turnstileSecret),
+  now = () => new Date(),
+}: AppDependencies): Express {
+  const legacy = legacyCalendar(config)
+  const keys = universalKeys(config.qrSecret)
+  const patterns = universalPatterns(config.qrSecret)
+  const store = withLegacyCalendar(baseStore, legacy)
+
   const app = express()
   app.disable('x-powered-by')
   // Heroku stellt genau einen Proxy vor die App – nötig für korrekte Client-IPs im Rate-Limit.
@@ -33,34 +83,71 @@ export function createApp({ config, snow, now = () => new Date() }: AppDependenc
     res.set('Cache-Control', 'no-store')
     next()
   })
-  app.use(express.json({ limit: '2kb' }))
+  // Spielstände können etwas größer werden – alles andere bleibt klein.
+  app.use('/api/calendars/:id/progress', express.json({ limit: '64kb' }))
+  app.use(express.json({ limit: '8kb' }))
 
   const today = () => config.debugDate ?? berlinDate(now())
-  const currentlyUnlocked = () => unlockedDays(today(), config.calendarYear)
+
+  function status(year: number) {
+    const unlocked = unlockedDays(today(), year)
+    return {
+      serverTime: now().toISOString(),
+      today: formatIsoDate(today()),
+      calendarYear: year,
+      unlockedDays: unlocked,
+      nextUnlockAt: unlocked < TOTAL_DAYS ? opensAt(unlocked + 1, year) : null,
+      debug: config.debugDate !== null,
+    }
+  }
+
+  /** Express 5 reicht abgelehnte Promises an den Fehler-Handler weiter. */
+  type Handler = (req: Request, res: Response, next: NextFunction) => Promise<void> | void
+
+  /** Lädt den Kalender aus `:id` nach `res.locals.calendar` oder antwortet mit 404. */
+  const loadCalendar: Handler = async (req, res, next) => {
+    const id = String(req.params.id ?? '').toLowerCase()
+    const record = isValidCalendarId(id) ? await store.get(id) : null
+    if (!record) {
+      res.status(404).json({ error: 'calendar_not_found' })
+      return
+    }
+    res.locals.calendar = record
+    next()
+  }
+
+  const requireAdmin: Handler = (req, res, next) => {
+    const header = req.get('authorization') ?? ''
+    const token = /^Bearer\s+(.+)$/i.exec(header)?.[1]?.trim()
+    if (!verifyAdminToken(res.locals.calendar as CalendarRecord, token)) {
+      res.status(401).json({ error: 'unauthorized' })
+      return
+    }
+    next()
+  }
 
   app.get('/', (_req, res) => {
     res.json({ name: 'weihnachtsstrasse-api', status: 'ok' })
   })
 
-  app.get('/healthz', (_req, res) => {
-    res.json({ status: 'ok' })
+  // Der Server lebt auch ohne Datenbank (der bisherige Kalender braucht keine) – daher immer 200.
+  app.get('/healthz', async (_req, res) => {
+    const database = await store.ping()
+    res.json({ status: database ? 'ok' : 'degraded', database })
   })
 
-  app.get('/api/status', (_req, res) => {
-    const unlocked = currentlyUnlocked()
-    res.json({
-      serverTime: now().toISOString(),
-      today: formatIsoDate(today()),
-      calendarYear: config.calendarYear,
-      unlockedDays: unlocked,
-      nextUnlockAt: unlocked < TOTAL_DAYS ? opensAt(unlocked + 1, config.calendarYear) : null,
-      debug: config.debugDate !== null,
-    })
-  })
-
-  app.get('/api/snow', async (_req, res) => {
+  app.get('/api/snow', async (req, res) => {
+    const lat = Number(req.query.lat)
+    const lon = Number(req.query.lon)
+    const hasLocation = req.query.lat !== undefined && req.query.lon !== undefined
+    if (hasLocation && !isValidLocation(lat, lon)) {
+      res.status(400).json({ error: 'invalid_location' })
+      return
+    }
+    const rawLabel = typeof req.query.label === 'string' ? req.query.label.trim().slice(0, 60) : ''
+    const location = hasLocation ? { lat, lon, label: rawLabel || 'Dein Ort' } : HAMBURG
     try {
-      const report = await snow.get()
+      const report = await snow.get(location)
       res.set('Cache-Control', 'public, max-age=300')
       res.json(report)
     } catch (error) {
@@ -77,41 +164,176 @@ export function createApp({ config, snow, now = () => new Date() }: AppDependenc
     message: { error: 'rate_limited' },
   })
 
-  /** Prüft Tag, Schlüssel und Datum. Antwortet im Fehlerfall selbst und liefert dann null. */
-  function authorizeDoor(req: Request, res: Response): number | null {
+  const createLimiter = rateLimit({
+    windowMs: 60 * 60_000,
+    limit: 10,
+    standardHeaders: 'draft-8',
+    legacyHeaders: false,
+    message: { error: 'rate_limited' },
+  })
+
+  const syncLimiter = rateLimit({
+    windowMs: 60_000,
+    limit: 60,
+    standardHeaders: 'draft-8',
+    legacyHeaders: false,
+    message: { error: 'rate_limited' },
+  })
+
+  /** Prüft Tag, Schlüssel (nur mit QR-Codes) und Datum. Antwortet im Fehlerfall selbst und liefert dann null. */
+  function authorizeDoor(calendar: CalendarRecord, req: Request, res: Response): number | null {
     const day = Number(req.params.day)
     if (!isValidDay(day)) {
       res.status(400).json({ error: 'invalid_day' })
       return null
     }
-    const body: unknown = req.body
-    const key = body !== null && typeof body === 'object' ? (body as { key?: unknown }).key : undefined
-    if (!verifyKey(config.qrSecret, day, key)) {
-      res.status(403).json({ error: 'invalid_key' })
-      return null
+    if (calendar.mode === 'physical') {
+      const body: unknown = req.body
+      const key = body !== null && typeof body === 'object' ? (body as { key?: unknown }).key : undefined
+      // Die QR-Codes sind für alle Kalender gleich: Haus n öffnet mit dem Schlüssel von Haus n.
+      if (!verifyKey(config.qrSecret, day, key)) {
+        res.status(403).json({ error: 'invalid_key' })
+        return null
+      }
     }
-    if (day > currentlyUnlocked()) {
-      res.status(403).json({ error: 'locked', opensAt: opensAt(day, config.calendarYear) })
+    if (day > unlockedDays(today(), calendar.year)) {
+      res.status(403).json({ error: 'locked', opensAt: opensAt(day, calendar.year) })
       return null
     }
     return day
   }
 
-  app.post('/api/houses/:day/unlock', keyLimiter, (req, res) => {
-    const day = authorizeDoor(req, res)
+  function rewardOf(calendar: CalendarRecord, day: number) {
+    const reward = rewardFor(day, calendar.rewards)
+    if (calendar.mode === 'digital' && calendar.rewards[day] === undefined) {
+      reward.message = 'Geschafft! Das Türchen ist offen.'
+    }
+    return reward
+  }
+
+  // --- Kalender anlegen und verwalten -------------------------------------------------
+
+  app.post('/api/calendars', createLimiter, async (req, res) => {
+    const input = parseCreateInput(req.body)
+    const body = req.body as { turnstileToken?: unknown }
+    const human = await verifyHuman(typeof body?.turnstileToken === 'string' ? body.turnstileToken : '', req.ip)
+    if (!human) {
+      res.status(403).json({ error: 'verification_failed' })
+      return
+    }
+    const admin = newAdminToken()
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const record: CalendarRecord = {
+        ...input,
+        id: randomId(),
+        adminTokenHash: admin.hash,
+        year: config.calendarYear,
+        rewards: {},
+        createdAt: now(),
+      }
+      if (await store.create(record)) {
+        res.status(201).json({ id: record.id, adminToken: admin.token, calendar: adminView(record, keys, patterns) })
+        return
+      }
+    }
+    throw new Error('Keine freie Kalender-ID gefunden')
+  })
+
+  app.get('/api/calendars/:id', loadCalendar, (_req, res) => {
+    const calendar = res.locals.calendar as CalendarRecord
+    res.json({ calendar: publicView(calendar), status: status(calendar.year) })
+  })
+
+  app.get('/api/calendars/:id/admin', loadCalendar, requireAdmin, (_req, res) => {
+    res.json({ calendar: adminView(res.locals.calendar as CalendarRecord, keys, patterns) })
+  })
+
+  app.patch('/api/calendars/:id/admin', loadCalendar, requireAdmin, async (req, res) => {
+    const calendar = res.locals.calendar as CalendarRecord
+    if (req.body && typeof req.body === 'object' && 'keys' in req.body) {
+      res.status(400).json({ error: 'keys_are_fixed' })
+      return
+    }
+    const updated = await store.update(calendar.id, parsePatch(req.body))
+    if (!updated) {
+      res.status(404).json({ error: 'calendar_not_found' })
+      return
+    }
+    res.json({ calendar: adminView(updated, keys, patterns) })
+  })
+
+  // --- Türen --------------------------------------------------------------------------
+
+  app.post('/api/calendars/:id/houses/:day/unlock', keyLimiter, loadCalendar, (req, res) => {
+    const day = authorizeDoor(res.locals.calendar as CalendarRecord, req, res)
     if (day !== null) res.json({ ok: true, day })
   })
 
-  app.post('/api/houses/:day/reward', keyLimiter, (req, res) => {
-    const day = authorizeDoor(req, res)
-    if (day !== null) res.json(rewardFor(day, config.rewardMessages))
+  app.post('/api/calendars/:id/houses/:day/reward', keyLimiter, loadCalendar, (req, res) => {
+    const calendar = res.locals.calendar as CalendarRecord
+    const day = authorizeDoor(calendar, req, res)
+    if (day !== null) res.json(rewardOf(calendar, day))
   })
+
+  /**
+   * Ein gescanntes Farbmuster (oder ein abgetippter dreistelliger Code) verrät selbst, zu welchem
+   * Haus es gehört. Antwortet mit dem Tag und dem Ziffern-Code, der dann als Schlüssel dient –
+   * oder wie beim Aufschließen mit invalid_key bzw. locked.
+   */
+  app.post('/api/calendars/:id/doors', keyLimiter, loadCalendar, (req, res) => {
+    const calendar = res.locals.calendar as CalendarRecord
+    const body = (req.body ?? {}) as { code?: unknown; pattern?: unknown }
+    const day =
+      body.pattern !== undefined ? dayForPattern(config.qrSecret, body.pattern) : dayForCode(config.qrSecret, body.code)
+    if (day === null) {
+      res.status(403).json({ error: 'invalid_key' })
+      return
+    }
+    if (day > unlockedDays(today(), calendar.year)) {
+      res.status(403).json({ error: 'locked', day, opensAt: opensAt(day, calendar.year) })
+      return
+    }
+    res.json({ ok: true, day, code: keys[day - 1] })
+  })
+
+  // --- Fortschritt --------------------------------------------------------------------
+
+  app.get('/api/calendars/:id/progress', syncLimiter, loadCalendar, async (_req, res) => {
+    const calendar = res.locals.calendar as CalendarRecord
+    res.json({ progress: (await store.getProgress(calendar.id)) ?? emptyProgress() })
+  })
+
+  app.put('/api/calendars/:id/progress', syncLimiter, loadCalendar, async (req, res) => {
+    const calendar = res.locals.calendar as CalendarRecord
+    const incoming = parseProgress((req.body as { progress?: unknown } | null)?.progress)
+    res.json({ progress: await store.mergeProgress(calendar.id, incoming) })
+  })
+
+  // --- Alte Adressen des Einzel-Kalenders (bereits ausgelieferte Frontends) ----------
+
+  if (legacy) {
+    app.get('/api/status', (_req, res) => {
+      res.json(status(legacy.year))
+    })
+    app.post('/api/houses/:day/unlock', keyLimiter, (req, res) => {
+      const day = authorizeDoor(legacy, req, res)
+      if (day !== null) res.json({ ok: true, day })
+    })
+    app.post('/api/houses/:day/reward', keyLimiter, (req, res) => {
+      const day = authorizeDoor(legacy, req, res)
+      if (day !== null) res.json(rewardOf(legacy, day))
+    })
+  }
 
   app.use((_req, res) => {
     res.status(404).json({ error: 'not_found' })
   })
 
   const handleError: ErrorRequestHandler = (error, _req, res, _next) => {
+    if (error instanceof InputError) {
+      res.status(400).json({ error: 'invalid_input', field: error.field, message: error.message })
+      return
+    }
     const status = Number((error as { status?: unknown } | null)?.status)
     if (status >= 400 && status < 500) {
       res.status(status).json({ error: 'bad_request' })

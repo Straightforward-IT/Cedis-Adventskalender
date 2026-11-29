@@ -64,8 +64,12 @@ fi
 say "Committe Änderungen"
 git add -A
 # Sicherheitsnetz: Geheimnisse dürfen nie mit ins Repository.
-if git diff --cached --name-only | grep -E '(^|/)\.env($|\.)' | grep -v '\.env\.example$' | grep -q .; then
-  fail ".env-Datei im Commit gefunden – bitte aus dem Index nehmen (git reset <datei>)."
+if git diff --cached --name-only | grep -E '(^|/)\.env($|\.)|\.env$|credentials' | grep -v '\.env\.example$' | grep -q .; then
+  fail ".env- oder Zugangsdaten-Datei im Commit gefunden – bitte aus dem Index nehmen (git reset <datei>)."
+fi
+# Verbindungs-URLs mit echtem Passwort (nicht <platzhalter>) dürfen nirgends auftauchen.
+if git diff --cached -U0 | grep -E '^\+' | grep -E 'mongodb(\+srv)?://[^<:@/]+:[^<@]+@' | grep -q .; then
+  fail "MongoDB-Zugangsdaten im Commit gefunden – bitte entfernen und ggf. das Passwort in Atlas ändern."
 fi
 if git diff --cached --quiet; then
   warn "Keine Änderungen zu committen – veröffentliche den aktuellen Stand."
