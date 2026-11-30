@@ -50,7 +50,11 @@ const sceneModule = import('../scene/StreetScene.ts')
 /** Hält die Szene mit dem Zustand der App im Gleichschritt. Liefert die Funktion zum Abmelden. */
 function syncScene(scene: StreetScene): () => void {
   const apply = (state: AppState, previous: AppState | null) => {
-    if (state.unlockedDays !== previous?.unlockedDays || state.progress !== previous?.progress) {
+    if (
+      state.unlockedDays !== previous?.unlockedDays ||
+      state.progress !== previous?.progress ||
+      state.festiveLights !== previous?.festiveLights
+    ) {
       const marked = highlightedDay(state)
       scene.setHouseStates(
         Array.from({ length: TOTAL_DAYS }, (_, index) => ({
@@ -87,8 +91,11 @@ function syncScene(scene: StreetScene): () => void {
       scene.setSkiHalfpipe(houseStatus(state, SKI_HOUSE_DAY) === 'completed')
       // Erst nach dem Lichterketten-Schlamassel leuchten überall in der Straße Lichterketten.
       // Wurde es eben gelöst, gehen sie nach der Rückkehr auf die Straße Haus für Haus an.
-      const lightsOn = houseStatus(state, LIGHTS_DAY) === 'completed'
-      if (lightsOn && previous && houseStatus(previous, LIGHTS_DAY) !== 'completed') scene.prepareLightsReveal()
+      // Beim Einrichten (festiveLights) brennen sie von Anfang an – ohne den großen Auftritt.
+      const lightsSolved = houseStatus(state, LIGHTS_DAY) === 'completed'
+      const lightsOn = state.festiveLights || lightsSolved
+      const justSolved = lightsSolved && previous && houseStatus(previous, LIGHTS_DAY) !== 'completed'
+      if (justSolved && !state.festiveLights) scene.prepareLightsReveal()
       else scene.setStringLights(lightsOn)
       scene.setLightChain(houseStatus(state, LIGHTS_DAY) === 'completed' ? LIGHTS_DAY : null, LAMP_COLORS)
       scene.setGluehweinStand(houseStatus(state, GLUEHWEIN_DAY) === 'completed' ? GLUEHWEIN_DAY : null)

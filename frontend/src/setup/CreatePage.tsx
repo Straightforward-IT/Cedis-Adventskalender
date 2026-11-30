@@ -38,7 +38,7 @@ const SHOTS: Record<Step, CameraShot> = {
   done: { tree: true, santa: true },
 }
 
-/** Die Straße im Hintergrund: alle Häuser wach und beleuchtet, aber noch zu. */
+/** Die Straße im Hintergrund: alle Häuser wach, Lichterketten an, aber noch zu. */
 function prepareStreet() {
   const today = berlinToday(new Date())
   useStore.setState({
@@ -50,6 +50,8 @@ function prepareStreet() {
     // Die Kamera startet gleich vor dem ersten Haus statt erst die ganze Straße entlangzufahren.
     place: 1,
     focusedDay: null,
+    // Die Lichterketten aus Haus 3 brennen schon – die Straße soll beim Einrichten festlich aussehen.
+    festiveLights: true,
   })
 }
 

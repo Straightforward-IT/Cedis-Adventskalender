@@ -2,7 +2,8 @@ import * as THREE from 'three'
 import { createRandom, hashSeed } from '../lib/rng.ts'
 import { TOTAL_DAYS } from '../lib/calendar.ts'
 import { Builder } from './batch.ts'
-import { buildBalconyCat } from './cat.ts'
+import { GREY_COAT, TUXEDO_COAT, buildBalconyCat } from './cat.ts'
+import type { CatCoat } from './cat.ts'
 import { buildPeekingElf, buildStandingElf } from './elf.ts'
 import { addStreetLantern } from './environment.ts'
 import { buildMug, createGluehweinStand } from './gluehweinStand.ts'
@@ -26,6 +27,7 @@ import { BERRY, BULB_COLORS, GOLD, IRON, PINE, SNOW, WOOD, WOOD_DARK, col } from
 import { addFir, addGift, addSnowman, addWallLantern, decoGlow, haloOf } from './props.ts'
 import type { Builders } from './props.ts'
 import { buildSanta, buildSleigh } from './sleigh.ts'
+import { buildSquirrel } from './squirrel.ts'
 import { createMarketSigns } from './textures.ts'
 import type { NumberAtlas } from './textures.ts'
 import { TREE_HEIGHT, TREE_Z } from './world.ts'
@@ -59,6 +61,14 @@ const STROLL_RADIUS = 11.9
 /** Masten des Lichterzelts. */
 const POLE_RADIUS = 17.8
 const POLE_HEIGHT = 4.9
+/** Auf der Theke der Erzgebirge-Bude (in ihrer Lage) sitzt eine graue Katze auf einem Kissen. */
+const COUNTER_CAT = { x: -0.88, z: STALL.depth / 2 + 0.1, y: STALL.counter + 0.035 + 0.05 }
+/**
+ * Ein Eichhörnchen turnt rund um den Baum über seine zweite Zweigetage – mitten im Bild, wo
+ * man es auch auf dem Handy über den Knöpfen sieht. Die Etage ist ein Kegel ab 2,5 m Höhe mit
+ * 2,72 m Radius und 2,7 m Höhe (siehe `addChristmasTree`), es sitzt knapp innerhalb des Randes.
+ */
+const HOPPER = { radius: 2.47, y: 2.5 + 2.7 * (1 - 2.47 / 2.72) + 0.03, time: 0.3, length: 0.34, height: 0.18 }
 
 /** Welche Gäste nach welchem gelösten Haus auf dem Markt auftauchen. */
 const GUEST_DAYS = {
@@ -95,6 +105,8 @@ export interface MarketInspectable {
   label: string
   object: THREE.Object3D
   view(out: MarketView): void
+  /** Um so viele Meter zählt ein Treffer als näher (kleines Tier auf großem Ding). */
+  pickBonus?: number
   /** Wird betrachtet (true) – oder nicht mehr (false). */
   focus?(on: boolean): void
 }
@@ -370,6 +382,13 @@ export function createMarket(options: MarketOptions): Market {
     halo.quad(0, 0.05, 1.6, 5, 3.2, haloOf(col('#ffd27a'), 0.3), FLAT, INSIDE)
   })
 
+  // Ein Kissen auf der Theke der Erzgebirge-Bude – der Stammplatz der grauen Katze
+  inside(b, spot(SPOTS.oreMountains.angle, SPOTS.oreMountains.radius), () => {
+    const { x, z, y } = COUNTER_CAT
+    solid.box(x, y - 0.025, z, 0.42, 0.05, 0.36, col(BERRY), { y: 0.25 })
+    solid.box(x, y - 0.022, z, 0.44, 0.04, 0.07, col(GOLD), { y: 0.25 })
+  })
+
   const staticMeshes = [
     meshOf(solid.batch.build('lit')),
     meshOf(glow.batch.build('glow'), glowMaterial),
@@ -581,6 +600,143 @@ export function createMarket(options: MarketOptions): Market {
     return mug
   }
 
+  // ------------------------------------------------------------ Marktbewohner: Katzen und Eichhörnchen
+  // Sie wohnen hier – anders als die Gäste aus den Häusern sind sie immer da, sobald der Markt offen ist.
+  interface MarketCat {
+    root: THREE.Group
+    tail: THREE.Object3D
+    phase: number
+    /** Wird gerade betrachtet – dann wedelt der Schwanz aufgeregt. */
+    excited: boolean
+  }
+  const marketCat = (coat: CatCoat, phase: number, scale: number): MarketCat => {
+    const parts = buildBalconyCat(coat)
+    geometries.push(parts.body, parts.tail)
+    const tail = new THREE.Mesh(parts.tail, solidMaterial)
+    tail.position.copy(parts.tailBase)
+    const body = new THREE.Group()
+    body.add(new THREE.Mesh(parts.body, solidMaterial), tail)
+    body.scale.setScalar(scale)
+    const root = new THREE.Group()
+    root.add(body)
+    return { root, tail, phase, excited: false }
+  }
+
+  // Graue Katze auf ihrem Kissen auf der Theke der Erzgebirge-Bude
+  const counterCat = marketCat(GREY_COAT, 0, 1.4)
+  counterCat.root.position.set(COUNTER_CAT.x, COUNTER_CAT.y, COUNTER_CAT.z)
+  counterCat.root.rotation.y = 0.3
+  // Die Tippfläche reicht nach vorn über die der Bude hinaus.
+  const counterCatHit = hitbox(0.8, 0.85, 1.4)
+  counterCatHit.position.z = 0.45
+  counterCat.root.add(counterCatHit)
+  const counterCatHolder = place(new THREE.Group(), SPOTS.oreMountains.angle, SPOTS.oreMountains.radius)
+  counterCatHolder.add(counterCat.root)
+  group.add(counterCatHolder)
+
+  // Schwarz-weiße Katze hat sich in die mittlere Kugelkiste der Sternenbude gesetzt – wie Katzen eben sind.
+  const boxCat = marketCat(TUXEDO_COAT, 2.3, 1.35)
+  boxCat.root.position.set(0.05, STALL.counter + 0.13, STALL.depth / 2 + 0.11)
+  boxCat.root.rotation.y = -0.2
+  const boxCatHit = hitbox(0.8, 0.85, 1.4)
+  boxCatHit.position.z = 0.45
+  boxCat.root.add(boxCatHit)
+  const boxCatHolder = place(new THREE.Group(), SPOTS.stars.angle, SPOTS.stars.radius)
+  boxCatHolder.add(boxCat.root)
+  group.add(boxCatHolder)
+  const cats = [counterCat, boxCat]
+
+  const squirrelGeometry = buildSquirrel()
+  geometries.push(squirrelGeometry)
+
+  // Am Glühweinstand wartet ein Eichhörnchen auf der Theke auf seinen Kakao – wie im Spiel aus Haus 13.
+  const counterSquirrel = new THREE.Group()
+  const counterBody = new THREE.Mesh(squirrelGeometry, solidMaterial)
+  counterBody.scale.setScalar(0.42)
+  counterSquirrel.add(counterBody)
+  const counterMug = new THREE.Mesh(mugGeometry, solidMaterial)
+  counterMug.scale.setScalar(1.25)
+  counterMug.position.set(0.24, 0, 0.12)
+  counterMug.rotation.y = -0.6
+  counterSquirrel.add(counterMug)
+  const counterHit = hitbox(0.6, 0.65, 1.3)
+  counterHit.position.z = 0.45
+  counterSquirrel.add(counterHit)
+  counterSquirrel.position.set(-0.58, 0.99, -0.1)
+  counterSquirrel.rotation.y = -0.2
+  stand.group.add(counterSquirrel)
+
+  // Im Baum turnt ein Eichhörnchen von Zweig zu Zweig und schaut sich zwischendurch um.
+  const hopRnd = createRandom(hashSeed('weihnachtsmarkt', 'hopser'))
+  const hopperBody = new THREE.Group()
+  const hopperMesh = new THREE.Mesh(squirrelGeometry, solidMaterial)
+  hopperMesh.scale.setScalar(0.55)
+  hopperBody.add(hopperMesh)
+  const hopperRoot = new THREE.Group()
+  hopperRoot.add(hopperBody, hitbox(0.95, 0.85, 0.95))
+  group.add(hopperRoot)
+  const hopper = {
+    angle: 0,
+    direction: 1 as 1 | -1,
+    hopping: false,
+    timer: 2.5,
+    hopsLeft: 0,
+    hop: 0,
+    yaw: facingOutward(0),
+    held: false,
+  }
+
+  const residents = [counterCat.root, boxCat.root, counterSquirrel, hopperRoot]
+
+  const updateResidents = (dt: number, t: number) => {
+    for (const cat of cats) {
+      const speed = cat.excited ? 3.2 : 1.3
+      cat.tail.rotation.y = Math.sin(t * speed + cat.phase) * (cat.excited ? 0.6 : 0.45) + Math.max(0, Math.sin(t * 0.37 + cat.phase)) ** 8 * Math.sin(t * 14) * 0.25
+      cat.tail.rotation.z = Math.sin(t * 0.9 + cat.phase) * 0.12
+    }
+    // Das Thekenhörnchen trippelt und hüpft ab und zu ungeduldig.
+    const fidget = Math.max(0, Math.sin(t * 0.9)) ** 12
+    counterBody.position.y = Math.abs(Math.sin(t * 9)) * fidget * 0.08
+    counterBody.rotation.z = Math.sin(t * 1.7) * 0.07
+    counterBody.rotation.y = Math.sin(t * 0.5) * 0.35
+
+    // Das Baumhörnchen
+    const h = hopper
+    if (h.hopping && !h.held) {
+      h.hop += dt / HOPPER.time
+      h.angle = (h.angle + (h.direction * HOPPER.length * dt) / (HOPPER.time * HOPPER.radius)) % TAU
+      if (h.hop >= 1) {
+        h.hop = 0
+        h.hopsLeft -= 1
+        if (h.hopsLeft <= 0) {
+          h.hopping = false
+          h.timer = hopRnd.range(1.4, 3.6)
+        }
+      }
+    } else if (!h.held) {
+      h.hop = 0
+      h.timer -= dt
+      if (h.timer <= 0) {
+        h.hopping = true
+        h.hopsLeft = hopRnd.int(3, 8)
+        if (hopRnd.chance(0.4)) h.direction = h.direction > 0 ? -1 : 1
+      }
+    }
+    const k = h.hopping && !h.held ? h.hop : 0
+    hopperBody.position.y = Math.sin(k * Math.PI) * HOPPER.height
+    hopperBody.rotation.x = h.hopping && !h.held ? -Math.cos(k * Math.PI) * 0.3 : 0
+    // Beim Hüpfen schaut es in Laufrichtung, im Sitzen zu dir und ein wenig umher.
+    const target = h.hopping && !h.held
+      ? Math.atan2(h.direction * Math.sin(h.angle), h.direction * Math.cos(h.angle))
+      : facingOutward(h.angle) + (h.held ? 0 : Math.sin(t * 0.8) * 0.55)
+    let turn = (target - h.yaw) % TAU
+    if (turn > Math.PI) turn -= TAU
+    if (turn < -Math.PI) turn += TAU
+    h.yaw += turn * Math.min(1, dt * 9)
+    hopperRoot.position.copy(at(h.angle, HOPPER.radius, HOPPER.y))
+    hopperRoot.rotation.y = h.yaw
+  }
+
   // ------------------------------------------------------------ Gäste aus den Häusern
   const catParts = buildBalconyCat()
   geometries.push(catParts.body, catParts.tail)
@@ -641,6 +797,7 @@ export function createMarket(options: MarketOptions): Market {
     for (const material of [glowMaterial, haloMaterial]) material.uniforms.uPower.value = power
     const open = power > 0.4
     for (const walker of strollers) walker.root.visible = open
+    for (const resident of residents) resident.visible = open
   }
   applyPower()
 
@@ -678,7 +835,10 @@ export function createMarket(options: MarketOptions): Market {
       wheel.update(dt, t, power)
       train.update(dt, t, power)
       stand.update(t)
-      if (power > 0.4) updateStrollers(dt, t)
+      if (power > 0.4) {
+        updateStrollers(dt, t)
+        updateResidents(dt, t)
+      }
       sellers.forEach((seller, index) => {
         seller.rotation.y = Math.sin(t * 0.45 + index * 1.7) * 0.35
         seller.rotation.z = Math.sin(t * 1.1 + index) * 0.04
@@ -826,6 +986,48 @@ export function createMarket(options: MarketOptions): Market {
           out.fov = 48
         },
         focus: (on) => on && train.boost(),
+      })
+      /** Nah heran an ein Tier: von außen auf Augenhöhe, `lift` über seinem Fuß. */
+      const critterView = (object: THREE.Object3D, angle: () => number, lift: number, distance: number, fov = 36) => (out: MarketView) => {
+        object.getWorldPosition(out.target)
+        out.target.y += lift
+        const { x, z } = outward(angle())
+        out.position.set(out.target.x + x * distance, out.target.y + 0.45, out.target.z + z * distance)
+        out.fov = fov
+      }
+      const excite = (cat: MarketCat) => (on: boolean) => {
+        cat.excited = on
+      }
+      list.push({
+        id: 'market-cat-counter',
+        label: 'Graue Katze auf der Theke',
+        object: counterCat.root,
+        view: critterView(counterCat.root, () => SPOTS.oreMountains.angle, 0.4, 2.6),
+        focus: excite(counterCat),
+      })
+      list.push({
+        id: 'market-cat-box',
+        label: 'Katze in der Kugelkiste',
+        object: boxCat.root,
+        view: critterView(boxCat.root, () => SPOTS.stars.angle, 0.35, 2.6),
+        focus: excite(boxCat),
+      })
+      list.push({
+        id: 'market-squirrel-cocoa',
+        label: 'Ein Kakao fürs Eichhörnchen, bitte!',
+        object: counterSquirrel,
+        view: critterView(counterSquirrel, () => SPOTS.gluehwein.angle, 0.3, 2.6),
+      })
+      list.push({
+        id: 'market-squirrel-hopper',
+        label: 'Eichhörnchen im Weihnachtsbaum',
+        object: hopperRoot,
+        view: critterView(hopperRoot, () => hopper.angle, 0.3, 2.6, 40),
+        // Es sitzt im Baum – wer es antippt, streift fast immer zuerst die Tippfläche des Baums.
+        pickBonus: 2,
+        focus: (on) => {
+          hopper.held = on
+        },
       })
       if (catRoot.visible) {
         list.push({

@@ -68,6 +68,7 @@ import type { Sky } from './sky.ts'
 import {
   createDoorLightTexture,
   createNumberAtlas,
+  createSoftEdgeTexture,
   createSparkleTexture,
   loadPhotoTexture,
 } from './textures.ts'
@@ -128,6 +129,11 @@ interface Inspectable {
   hidden?: boolean
   /** Fährt durch die Lücke, sobald die Kamera an der Laterne vorbei ist. */
   throughGap?: boolean
+  /**
+   * Um so viele Meter zählt ein Treffer als näher – für kleine Tiere auf großen Dingen
+   * (das Eichhörnchen im Baum soll gewinnen, auch wenn der Tipp den Baum zuerst streift).
+   */
+  pickBonus?: number
   /** Wird betrachtet (true) – oder nicht mehr (false). */
   focus?(on: boolean): void
   /** Wohin die Kamera fliegt (Weltkoordinaten) – jedes Bild neu, denn manches bewegt sich. */
@@ -292,6 +298,8 @@ export class StreetScene {
   private readonly time: TimeUniform = { value: 0 }
   private readonly solidMaterial = createSolidMaterial()
   private readonly photoGeometry = new THREE.CircleGeometry(PHOTO_RADIUS, 40)
+  /** Weicher Rand fürs Selfie in der Haustür – geteilt von allen Häusern. */
+  private readonly photoFade = createSoftEdgeTexture()
   private readonly streetEnd: StreetEnd = {
     lastHouseX: this.layout.plots[this.layout.plots.length - 1].x,
     gateX: this.layout.gateX,
@@ -602,7 +610,8 @@ export class StreetScene {
       // Das Selfie steht im Licht der geöffneten Tür – knapp vor dem Lichtschein (z = 0.5),
       // der es sonst überstrahlen würde.
       photoAnchor: { x: anchors.doorX, y: DOOR_HEIGHT * 0.55, z: 0.6 },
-      photoScale: 0.72,
+      // Größer als die Tür breit ist – der Rand blendet ja weich ins Licht aus.
+      photoScale: 1.05,
       wreathAnchor: anchors.photo,
       // Haus 14 trägt seine Nummer auch an der Garage nebenan.
       plaques: spec.day === GARAGE_AFTER_DAY
@@ -1840,6 +1849,7 @@ export class StreetScene {
       }
       if (!Number.isFinite(distance)) continue
       if (item.hidden && houseDistance < distance) continue
+      distance -= item.pickBonus ?? 0
       if (!best || distance < best.distance) best = { item, distance }
     }
     if (!best) return false
@@ -2172,8 +2182,20 @@ export class StreetScene {
           stop.photo.material.map?.dispose()
           stop.photo.material.map = texture
         } else {
-          const material = new THREE.MeshBasicMaterial({ map: texture, color: '#f4eef6' })
+          // In der Haustür verschwimmt das Foto zum Rand hin im Licht; am Tor sitzt es fest im Kranz.
+          const material = stop.opaqueDoor
+            ? new THREE.MeshBasicMaterial({
+                map: texture,
+                alphaMap: this.photoFade,
+                transparent: true,
+                depthWrite: false,
+                color: '#fff6ea',
+              })
+            : new THREE.MeshBasicMaterial({ map: texture, color: '#f4eef6' })
           stop.photo = new THREE.Mesh(this.photoGeometry, material)
+          // Erst nach dem Lichtschein hinter der Tür zeichnen (der es sonst überstrahlt),
+          // aber vor Schnee und Funkeln (renderOrder 5 und mehr), die davor fallen.
+          if (stop.opaqueDoor) stop.photo.renderOrder = 1
           const { x, y, z } = stop.photoAnchor
           stop.photo.position.set(x, y, z)
           stop.group.add(stop.photo)
@@ -2221,6 +2243,7 @@ export class StreetScene {
     }
     for (const item of this.disposables) item.dispose()
     this.photoGeometry.dispose()
+    this.photoFade.dispose()
     this.solidMaterial.dispose()
     this.renderer.dispose()
   }

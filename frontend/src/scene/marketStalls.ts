@@ -347,8 +347,10 @@ export function addStarGoods(b: Builders): void {
   for (let i = 0; i < 9; i++) {
     addHangingBauble(b, -1.2 + i * 0.3, H - 0.38 - (i % 2) * 0.18, -D / 2 + 0.25, 0.07, colors[i % colors.length], 0.2 + (i % 2) * 0.18)
   }
+  // Die Mitte bleibt frei – dort sitzt die Katze in der Kugelkiste.
+  const frontBaubles = [-0.95, -0.7, 0.42, 0.67, 0.92]
   for (let i = 0; i < 5; i++) {
-    const x = -0.5 + i * 0.25
+    const x = frontBaubles[i]
     const y = H - 0.2 - rnd.range(0, 0.12)
     addHangingBauble(b, x, y, front + 0.42, 0.06, colors[(i + 2) % colors.length], roofUnderside(x) - y - 0.1)
   }
@@ -362,7 +364,7 @@ export function addOreMountainGoods(b: Builders): void {
   addCandleArch(b, 0, C + 0.035, front + 0.16, 1.1)
   addNutcracker(b, -1.2, C + 0.035, front + 0.14, 0.62)
   addNutcracker(b, 1.2, C + 0.035, front + 0.14, 0.62, '#2f6f56')
-  addNutcracker(b, -0.85, C + 0.035, front + 0.02, 0.46, '#2f5079')
+  // Links neben dem Schwibbogen ist Platz – dort sitzt die graue Marktkatze auf ihrem Kissen.
   // Holzsterne hängen im Licht
   const pale = col('#e8c590')
   for (const [x, y] of [[-0.95, H - 0.42], [-0.35, H - 0.28], [0.35, H - 0.36], [0.95, H - 0.26]] as const) {

@@ -18,7 +18,9 @@ QR-Code scannen → Haus entdecken → Selfie → Tür geht auf → Minispiel �
   Kinderkarussell, Lebkuchenbude, Santas Schlitten auf der Bühne, „Sterne & Kugeln“,
   Erinnerungswand (alle Selfies der 24 Tage) und Erzgebirge-Bude. Dazu Riesenrad, eine Eisenbahn um
   den Baum, ein Lichterzelt vom Wipfel zu den Masten und Wichtel, die über den Markt schlendern.
-  Antippen holt Buden, Fahrgeschäfte und Gäste heran (Karussell, Bahn und Riesenrad drehen dann
+  Immer da sind die Marktbewohner: ein Eichhörnchen, das im Baum herumturnt, eines, das am
+  Glühweinstand auf seinen Kakao wartet, eine graue Katze auf der Erzgebirge-Theke und eine
+  schwarz-weiße in der Kugelkiste. Antippen holt Buden, Fahrgeschäfte und Gäste heran (Karussell, Bahn und Riesenrad drehen dann
   schneller; der Baum lässt den Stern aufblitzen). Wer unterwegs geholfen hat, trifft alte Bekannte:
   Rentiere (Haus 2), Mondstaub-Mann im Riesenrad (5), Eichhörnchen im Karussell (6), Wichtel hinter
   der Wand (9), Santa (11) und die Katze auf den Geschenken (12). Bis zum 24. schläft der Markt.

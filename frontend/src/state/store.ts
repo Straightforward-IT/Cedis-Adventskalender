@@ -58,6 +58,8 @@ export interface AppState {
   snow: SnowReport | null
   /** Nur für die Dev-Vorschau: Datum (JJJJ-MM-TT), dessen Mondphase statt der heutigen gezeigt wird. */
   moonDate: string | null
+  /** Lichterketten, Laternen und Stern leuchten, auch ohne gelöstes Haus 3 (z. B. beim Einrichten). */
+  festiveLights: boolean
 
   phase: Phase
   /** Haus (oder Tor), vor dessen Eingang die Kamera steht. */
@@ -100,6 +102,7 @@ export const useStore = create<AppState>()(() => ({
   selfies: {},
   snow: null,
   moonDate: null,
+  festiveLights: false,
   phase: 'street',
   focusedDay: null,
   insideDay: null,

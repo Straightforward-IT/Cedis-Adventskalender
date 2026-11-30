@@ -2,18 +2,33 @@ import * as THREE from 'three'
 import { Builder } from './batch.ts'
 import { col } from './palette.ts'
 
+/** Fellfarben einer Katze. */
+export interface CatCoat {
+  fur: string
+  stripe: string
+  chest: string
+  eyes: string
+}
+
+/** Die orange Getigerte aus Haus 12. */
+export const GINGER_COAT: CatCoat = { fur: '#e0883a', stripe: '#b9612a', chest: '#fff4e6', eyes: '#3f8a4f' }
+/** Graue Getigerte mit Bernsteinaugen. */
+export const GREY_COAT: CatCoat = { fur: '#8e8f9c', stripe: '#5f606e', chest: '#f4f1ec', eyes: '#d9a326' }
+/** Schwarz mit weißem Lätzchen und weißen Pfoten. */
+export const TUXEDO_COAT: CatCoat = { fur: '#2c2729', stripe: '#211d1f', chest: '#fbf7f2', eyes: '#8fc94f' }
+
 /**
  * Easter Egg aus Haus 12 („Durch den Schornstein“): die orange getigerte Katze aus dem
  * Wohnzimmer, jetzt draußen auf dem Balkon. Ursprung am Boden unter ihr, sie schaut
  * zur Straße (+z). Der Schwanz ist ein eigenes Teil, damit er hin und her wedeln kann –
- * sein Ursprung liegt am Ansatz.
+ * sein Ursprung liegt am Ansatz. Mit `coat` bekommt sie ein anderes Fell.
  */
-export function buildBalconyCat(): { body: THREE.BufferGeometry; tail: THREE.BufferGeometry; tailBase: THREE.Vector3 } {
+export function buildBalconyCat(coat: CatCoat = GINGER_COAT): { body: THREE.BufferGeometry; tail: THREE.BufferGeometry; tailBase: THREE.Vector3 } {
   const b = new Builder()
-  const fur = col('#e0883a')
-  const stripe = col('#b9612a')
-  const white = col('#fff4e6')
-  const green = col('#3f8a4f')
+  const fur = col(coat.fur)
+  const stripe = col(coat.stripe)
+  const white = col(coat.chest)
+  const green = col(coat.eyes)
   const dark = col('#1d1410')
   const pink = col('#e26b6b')
 

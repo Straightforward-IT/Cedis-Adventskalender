@@ -228,8 +228,8 @@ export function createCarousel(materials: RideMaterials): Carousel {
   const squirrelGeometry = buildSquirrel()
   geometries.push(squirrelGeometry)
   const squirrel = new THREE.Mesh(squirrelGeometry, materials.solid)
-  squirrel.scale.setScalar(0.34)
-  squirrel.position.set(-0.04, 0.17, 0)
+  squirrel.scale.setScalar(0.44)
+  squirrel.position.set(-0.06, 0.17, 0)
   squirrel.rotation.y = Math.PI / 2
   squirrel.visible = false
   seats[0].add(squirrel)

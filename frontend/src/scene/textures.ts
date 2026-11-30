@@ -333,6 +333,32 @@ export function createDoorLightTexture(): THREE.CanvasTexture {
   }).texture
 }
 
+/**
+ * Weiche Blende fürs Selfie in der Tür (als `alphaMap`): innen deckend, zum Rand hin
+ * sanft durchsichtig – so verschwimmt das Foto im Licht der Tür statt als Scheibe davor zu kleben.
+ */
+export function createSoftEdgeTexture(): THREE.CanvasTexture {
+  const size = 128
+  const canvas = document.createElement('canvas')
+  canvas.width = size
+  canvas.height = size
+  const context = canvas.getContext('2d')
+  if (context) {
+    const half = size / 2
+    const gradient = context.createRadialGradient(half, half, 0, half, half, half)
+    gradient.addColorStop(0, '#fff')
+    gradient.addColorStop(0.42, '#fff')
+    gradient.addColorStop(0.6, '#d9d9d9')
+    gradient.addColorStop(0.75, '#808080')
+    gradient.addColorStop(0.88, '#2e2e2e')
+    gradient.addColorStop(1, '#000')
+    context.fillStyle = gradient
+    context.fillRect(0, 0, size, size)
+  }
+  // Reine Maskendaten – ohne Farbraum, sonst würde der Verlauf verzerrt.
+  return new THREE.CanvasTexture(canvas)
+}
+
 /** Lädt ein Selfie (Data-URL) als Textur. */
 export function loadPhotoTexture(dataUrl: string): Promise<THREE.Texture> {
   return new Promise((resolve, reject) => {
