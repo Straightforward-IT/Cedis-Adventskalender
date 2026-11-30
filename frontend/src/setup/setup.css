@@ -208,6 +208,11 @@
   flex: none;
 }
 
+/* Teilen-Knopf direkt unter dem Link */
+.button.share {
+  align-self: flex-start;
+}
+
 .rewards summary {
   cursor: pointer;
   min-height: 44px;

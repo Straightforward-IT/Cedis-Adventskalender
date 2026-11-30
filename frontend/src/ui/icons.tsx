@@ -81,3 +81,11 @@ export const IconArrows = () => (
     <path d="M8 7 3 12l5 5M16 7l5 5-5 5M3 12h18" />
   </Icon>
 )
+
+export const IconGift = () => (
+  <Icon>
+    <rect x="3.5" y="8" width="17" height="4.5" rx="1.2" />
+    <path d="M5 12.5V20h14v-7.5M12 8v12" />
+    <path d="M12 8C10.5 4.5 6.5 4.5 7 7c.3 1.2 2.5 1 5 1Zm0 0c1.5-3.5 5.5-3.5 5-1-.3 1.2-2.5 1-5 1Z" />
+  </Icon>
+)

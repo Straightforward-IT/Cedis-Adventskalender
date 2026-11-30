@@ -17,7 +17,8 @@
   opacity: 0;
 }
 
-.hud button {
+.hud button,
+.hud a {
   pointer-events: auto;
 }
 
@@ -406,6 +407,21 @@
 
 .squirrels {
   padding-left: 6px;
+}
+
+/* Zum Einrichten einer eigenen Straße – auf schmalen Bildschirmen nur das Geschenk. */
+.chip--gift {
+  text-decoration: none;
+}
+
+@media (max-width: 520px) {
+  .chip--gift {
+    padding: 0 13px;
+  }
+
+  .chip--gift .chip__label {
+    display: none;
+  }
 }
 
 .squirrels__head {

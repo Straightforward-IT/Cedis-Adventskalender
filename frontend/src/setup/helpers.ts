@@ -13,3 +13,9 @@ export function explainError(error: unknown): string {
   if (body?.error === 'calendar_not_found') return 'Diesen Kalender gibt es nicht.'
   return 'Der Server ist gerade nicht erreichbar. Versuch es gleich noch einmal.'
 }
+
+/** Die Nachricht, die beim Teilen mit dem Link in den Chat wandert. */
+export function shareMessage(recipientName: string): string {
+  const name = recipientName.trim()
+  return `${name ? `Für dich, ${name}: ` : ''}deine eigene Weihnachtsstraße 🎄 Jeden Tag im Advent wartet ein Haus mit einer kleinen Überraschung auf dich.`
+}

@@ -5,7 +5,7 @@ import { houseStatus, useStore } from '../state/store.ts'
 import type { HouseStatus } from '../state/store.ts'
 import { SnowOMeter } from './SnowOMeter.tsx'
 import { SquirrelHead } from './SquirrelHead.tsx'
-import { IconArrows, IconHouses, IconStar, IconTree } from './icons.tsx'
+import { IconArrows, IconGift, IconHouses, IconStar, IconTree } from './icons.tsx'
 
 const DAYS = Array.from({ length: TOTAL_DAYS }, (_, index) => index + 1)
 
@@ -128,6 +128,11 @@ export function Hud() {
         <div className="hud__chips">
           <SquirrelCount />
           <SnowOMeter />
+          {/* Wer selbst eine Straße verschenken möchte, kommt hier zum Einrichten (`?neu` verhindert die Umleitung zurück). */}
+          <a className="chip chip--gift" href="/?neu" aria-label="Eine eigene Weihnachtsstraße verschenken">
+            <IconGift />
+            <span className="chip__label">Verschenken</span>
+          </a>
         </div>
       </header>
 

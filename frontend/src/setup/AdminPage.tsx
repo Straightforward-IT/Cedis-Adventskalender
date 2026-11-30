@@ -4,7 +4,7 @@ import { fetchAdmin, updateCalendar } from '../api/client.ts'
 import type { CalendarAdmin } from '../api/types.ts'
 import { TOTAL_DAYS } from '../lib/calendar.ts'
 import { adminTokenFromHash, calendarUrl, printUrl } from '../lib/route.ts'
-import { CopyField, ModeChoice, PlacePicker } from './fields.tsx'
+import { CopyField, ModeChoice, PlacePicker, ShareButton } from './fields.tsx'
 import { explainError } from './helpers.ts'
 import { rememberOwnCalendar } from './myCalendars.ts'
 import './setup.css'
@@ -82,6 +82,7 @@ export default function AdminPage({ id }: { id: string }) {
         <h1>{saved.recipientName}s Weihnachtsstraße</h1>
 
         <CopyField label="Link für die beschenkte Person" value={calendarUrl(id)} />
+        <ShareButton url={calendarUrl(id)} recipientName={saved.recipientName} />
 
         <div className="setup__next">
           <h2>Plättchen für die Boxen</h2>

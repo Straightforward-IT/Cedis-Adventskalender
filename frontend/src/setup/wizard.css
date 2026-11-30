@@ -113,6 +113,20 @@
   font-size: 0.9rem;
 }
 
+.wizard__back {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  margin-top: 4px;
+  color: var(--cocoa-soft);
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.wizard__back:hover {
+  color: var(--berry);
+}
+
 .wizard__notice {
   padding: 10px 14px;
   border-radius: 14px;

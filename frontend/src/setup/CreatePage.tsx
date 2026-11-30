@@ -4,12 +4,12 @@ import { createCalendar, fetchSnow } from '../api/client.ts'
 import type { CalendarAdmin, CalendarMode, SnowLocation } from '../api/types.ts'
 import { TOTAL_DAYS, berlinToday } from '../lib/calendar.ts'
 import { emptyProgress } from '../lib/storage.ts'
-import { adminUrl, calendarUrl, printUrl } from '../lib/route.ts'
+import { adminUrl, calendarUrl, ownStreet, printUrl } from '../lib/route.ts'
 import { frameShot } from '../state/flow.ts'
 import type { CameraShot } from '../state/flow.ts'
 import { useStore } from '../state/store.ts'
 import { StreetCanvas } from '../ui/StreetCanvas.tsx'
-import { CopyField, ModeChoice, PlacePicker } from './fields.tsx'
+import { CopyField, ModeChoice, PlacePicker, ShareButton } from './fields.tsx'
 import { HAMBURG, explainError } from './helpers.ts'
 import { loadOwnCalendars, rememberOwnCalendar } from './myCalendars.ts'
 import { Turnstile, turnstileEnabled } from './Turnstile.tsx'
@@ -68,6 +68,8 @@ export default function CreatePage() {
   const [created, setCreated] = useState<Created | null>(null)
   const snowPercent = useStore((state) => state.snow?.probability ?? null)
   const [own] = useState(loadOwnCalendars)
+  // Wer von der eigenen Straße hierher kam, findet auch wieder zurück.
+  const [street] = useState(ownStreet)
   const [scannedDay] = useState(() => Number(new URLSearchParams(window.location.search).get('gescannt')) || null)
   const card = useRef<HTMLElement>(null)
 
@@ -148,7 +150,7 @@ export default function CreatePage() {
           </p>
           {scannedDay && (
             <p className="wizard__notice">
-              Du hast den QR-Code von Haus {scannedDay} gescannt. Öffne zuerst den Link zu deinem Kalender – das Haus
+              Du hast den Code von Haus {scannedDay} gescannt. Öffne zuerst den Link zu deinem Kalender – das Haus
               wartet dort schon auf dich.
             </p>
           )}
@@ -288,6 +290,11 @@ export default function CreatePage() {
             </div>
           )}
         </form>
+        {step === 'welcome' && street && (
+          <a className="wizard__back" href={`/c/${street}`}>
+            ← Zurück zu deiner Straße
+          </a>
+        )}
         {step === 'welcome' && own.length > 0 && (
           <details className="wizard__own">
             <summary>Deine Kalender auf diesem Gerät ({own.length})</summary>
@@ -310,23 +317,13 @@ export default function CreatePage() {
 function Done({ created }: { created: Created }) {
   const { id, adminToken, calendar } = created
   const link = calendarUrl(id)
-  const canShare = typeof navigator.share === 'function'
-  const share = () => {
-    void navigator
-      .share({ title: 'Dein Adventskalender', text: `Für ${calendar.recipientName}: deine Weihnachtsstraße 🎄`, url: link })
-      .catch(() => {})
-  }
 
   return (
     <>
       <p className="wizard__eyebrow">Geschafft 🎄</p>
       <h2>{calendar.recipientName}s Straße steht!</h2>
       <CopyField label="Link zum Verschenken" value={link} />
-      {canShare && (
-        <button type="button" className="button" onClick={share}>
-          Link teilen …
-        </button>
-      )}
+      <ShareButton url={link} recipientName={calendar.recipientName} />
       <CopyField
         label="Dein Verwaltungs-Link"
         value={adminUrl(id, adminToken)}

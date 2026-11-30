@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { searchPlaces } from '../api/client.ts'
 import type { CalendarMode, SnowLocation } from '../api/types.ts'
+import { shareMessage } from './helpers.ts'
 
 /** Ortssuche fürs Schnee-o-Meter. */
 export function PlacePicker({ value, onChange }: { value: SnowLocation; onChange(place: SnowLocation): void }) {
@@ -132,5 +133,40 @@ export function CopyField({ label, value, hint }: { label: string; value: string
         </button>
       </div>
     </div>
+  )
+}
+
+/**
+ * Öffnet das Teilen-Menü des Geräts (WhatsApp, Signal, Mail …) mit Nachricht und Link. Wo es das
+ * nicht gibt (viele Desktop-Browser), landen Nachricht und Link zusammen in der Zwischenablage.
+ */
+export function ShareButton({ url, recipientName }: { url: string; recipientName: string }) {
+  const [copied, setCopied] = useState(false)
+  const text = shareMessage(recipientName)
+  const canShare = typeof navigator.share === 'function'
+
+  async function share() {
+    if (canShare) {
+      try {
+        await navigator.share({ title: 'Deine Weihnachtsstraße', text, url })
+        return
+      } catch (error) {
+        // Abgebrochen – nichts zu tun. Bei anderen Fehlern bleibt die Zwischenablage.
+        if (error instanceof DOMException && error.name === 'AbortError') return
+      }
+    }
+    try {
+      await navigator.clipboard.writeText(`${text}\n${url}`)
+      setCopied(true)
+      setTimeout(() => setCopied(false), 2200)
+    } catch {
+      // Ohne Zwischenablage bleibt das Feld mit dem Link zum Markieren.
+    }
+  }
+
+  return (
+    <button type="button" className="button share" onClick={() => void share()}>
+      {copied ? 'Nachricht mit Link kopiert!' : canShare ? 'Teilen …' : 'Nachricht mit Link kopieren'}
+    </button>
   )
 }

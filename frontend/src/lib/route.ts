@@ -81,6 +81,13 @@ export function takePendingToken(now = Date.now(), store = storage()): DoorToken
   }
 }
 
+/** Die Straße, die auf diesem Gerät zuletzt offen war (oder die bisherige mit altem Fortschritt). */
+export function ownStreet(
+  { last = lastCalendar(), legacyProgress = hasLegacyProgress() }: { last?: string | null; legacyProgress?: boolean } = {},
+): string | null {
+  return last ?? (legacyProgress && LEGACY_CALENDAR_ID ? LEGACY_CALENDAR_ID : null)
+}
+
 /**
  * Wohin eine Adresse auf der Startseite führt. Die QR-Codes sind für alle Kalender gleich und
  * zeigen auf `/?k=…` – sie öffnen das Haus im Kalender, der auf diesem Gerät zuletzt offen war.
