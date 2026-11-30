@@ -9,3 +9,6 @@ export const TREE_Z = ROAD_CENTER_Z
 export const TREE_HEIGHT = 10
 /** Radius des Platzes, auf dem der Baum steht. */
 export const PLAZA_RADIUS = 9
+/** Straßenschild „Weihnachtsstraße“ am Anfang: Abstand zu den Fassaden und halbe Breite samt Rahmen. */
+export const SIGN_Z = 1.7
+export const SIGN_HALF_WIDTH = 2.48

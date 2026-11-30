@@ -13,7 +13,7 @@ import { BERRY, BULB_COLORS, GOLD, IRON, PINE, SNOW, WOOD, WOOD_DARK, col } from
 import { addBulb, addFir, addGift, addMound, addSnowman, decoGlow, haloOf } from './props.ts'
 import type { Builders } from './props.ts'
 import { createSignTexture } from './textures.ts'
-import { PLAZA_RADIUS, ROAD_CENTER_Z, STREET_LANTERN_Z, TREE_HEIGHT, TREE_Z } from './world.ts'
+import { PLAZA_RADIUS, ROAD_CENTER_Z, SIGN_Z, STREET_LANTERN_Z, TREE_HEIGHT, TREE_Z } from './world.ts'
 
 /** Aufteilung der Straße in der Tiefe (z): Vorgarten, Gehweg, Fahrbahn, Zaun. */
 const SIDEWALK_Z = 1.3
@@ -148,7 +148,7 @@ function addHills({ solid, rnd }: Builders, layout: StreetLayout): void {
 function addEntrance(builders: Builders, layout: StreetLayout): void {
   const { solid } = builders
   const x = layout.signX
-  const z = 1.7
+  const z = SIGN_Z
   for (const side of [-1, 1]) {
     solid.box(x + side * 2.25, 1.75, z - 0.17, 0.2, 3.5, 0.2, col(WOOD_DARK))
     solid.sphere(x + side * 2.25, 3.52, z - 0.17, 0.17, 0.09, 0.17, col(SNOW))

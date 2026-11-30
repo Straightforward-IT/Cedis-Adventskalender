@@ -150,6 +150,15 @@ export function treeStopX(end: StreetEnd): number {
   return end.treeX - TREE_VIEW_DISTANCE + CAMERA_LEAD
 }
 
+/**
+ * Wie weit die Kamera nach links darf: bis `minX` – auf schmalen Bildschirmen weiter, bis
+ * `leftEdge` (in der Tiefe `z` vor den Fassaden) ganz im Bild ist.
+ */
+export function minPanX(aspect: number, minX: number, leftEdge: number, z: number): number {
+  const halfWidth = (frontDistance(aspect) - z) * TAN_HALF_FOV * aspect
+  return Math.min(minX, leftEdge + halfWidth)
+}
+
 /** Wie weit die Kamera gehen darf: bis vors Tor – oder, wenn es offen steht, bis zum Weihnachtsbaum. */
 export function maxPanX(aspect: number, end: StreetEnd, gateOpen: boolean): number {
   return gateOpen ? treeStopX(end) : gateStopX(aspect, end)

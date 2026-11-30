@@ -8,6 +8,7 @@ import {
   endTurn,
   gateStopX,
   maxPanX,
+  minPanX,
   treeStopX,
   visibleWidth,
 } from './cameraRig.ts'
@@ -73,7 +74,7 @@ import {
   loadPhotoTexture,
 } from './textures.ts'
 import type { NumberAtlas } from './textures.ts'
-import { ROAD_CENTER_Z, TREE_HEIGHT, TREE_Z } from './world.ts'
+import { ROAD_CENTER_Z, SIGN_HALF_WIDTH, SIGN_Z, TREE_HEIGHT, TREE_Z } from './world.ts'
 
 export interface HouseState {
   /** Bewohnt: Die Fenster leuchten, die Lichterketten funkeln, der Schornstein raucht. */
@@ -107,6 +108,8 @@ export interface StreetSceneOptions {
 
 /** So weit hebt sich die Kamera für den Blick auf den Mond – über alle Dächer hinweg. */
 const MOON_LIFT = new THREE.Vector3(0, 14, 3)
+/** Luft links neben dem Straßenschild, wenn die Kamera ganz am Anfang steht. */
+const SIGN_MARGIN = 0.35
 /** Easter Egg nach Santa Bibber: So lange braucht der Schlitten quer übers Bild – und so lange wartet er, bis man sich umgedreht hat. */
 const FLYBY_SECONDS = 4.6
 const FLYBY_DELAY = 0.7
@@ -610,8 +613,8 @@ export class StreetScene {
       // Das Selfie steht im Licht der geöffneten Tür – knapp vor dem Lichtschein (z = 0.5),
       // der es sonst überstrahlen würde.
       photoAnchor: { x: anchors.doorX, y: DOOR_HEIGHT * 0.55, z: 0.6 },
-      // Größer als die Tür breit ist – der Rand blendet ja weich ins Licht aus.
-      photoScale: 1.05,
+      // Samt weichem Rand innerhalb des Türrahmens – das Foto steht ja ein Stück vor der Tür.
+      photoScale: 0.85,
       wreathAnchor: anchors.photo,
       // Haus 14 trägt seine Nummer auch an der Garage nebenan.
       plaques: spec.day === GARAGE_AFTER_DAY
@@ -940,7 +943,10 @@ export class StreetScene {
   private clampPan(x: number): number {
     const max = maxPanX(this.camera.aspect, this.streetEnd, this.gateOpen)
     if (this.gateOpen && this.turn.value >= 0 && x > max) return Math.min(x, max + 2 * MARKET_LOOP)
-    return THREE.MathUtils.clamp(x, this.layout.cameraMinX, max)
+    // Ganz links soll das Straßenschild samt etwas Luft ins Bild passen – auch im Hochformat.
+    const signLeft = this.layout.signX - SIGN_HALF_WIDTH - SIGN_MARGIN
+    const min = minPanX(this.camera.aspect, this.layout.cameraMinX, signLeft, SIGN_Z)
+    return THREE.MathUtils.clamp(x, min, max)
   }
 
   /** Standort am Baum, an dem der Rundgang beginnt. */

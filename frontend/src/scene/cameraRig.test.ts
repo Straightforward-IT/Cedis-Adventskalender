@@ -9,6 +9,7 @@ import {
   gateDistance,
   gateStopX,
   maxPanX,
+  minPanX,
   visibleWidth,
 } from './cameraRig.ts'
 import type { Entrance, Pose, RigInput, StreetEnd } from './cameraRig.ts'
@@ -242,5 +243,21 @@ describe('Rundgang über den Weihnachtsmarkt', () => {
     const around = atTree(Math.PI * 2)
     expect(around.position.distanceTo(arrival.position)).toBeLessThan(1e-6)
     expect(around.target.distanceTo(arrival.target)).toBeLessThan(1e-6)
+  })
+})
+
+describe('minPanX', () => {
+  const edgeInView = (aspect: number, x: number, edge: number, z: number) =>
+    x - (frontDistance(aspect) - z) * Math.tan(THREE.MathUtils.degToRad(19)) * aspect <= edge + 1e-9
+
+  it('lässt die Kamera im Hochformat so weit nach links, dass der linke Rand ins Bild passt', () => {
+    const aspect = 447 / 930
+    const min = minPanX(aspect, -4, -8.3, 1.7)
+    expect(min).toBeLessThan(-4)
+    expect(edgeInView(aspect, min, -8.3, 1.7)).toBe(true)
+  })
+
+  it('bleibt auf breiten Bildschirmen bei der festen Grenze', () => {
+    expect(minPanX(16 / 9, -4, -8.3, 1.7)).toBe(-4)
   })
 })
