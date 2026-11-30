@@ -36,20 +36,20 @@ export function createPicture(): { mesh: THREE.Mesh; material: THREE.MeshBasicMa
 }
 
 /** SVG-Text → Textur. Über eine Leinwand, damit auch Safari das SVG zuverlässig hochlädt. */
-export function loadSvgTexture(svg: string): Promise<THREE.CanvasTexture> {
+export function loadSvgTexture(svg: string, width = 800, height = 600): Promise<THREE.CanvasTexture> {
   return new Promise((resolve, reject) => {
     const image = new Image()
     image.onload = () => {
       const canvas = document.createElement('canvas')
-      canvas.width = 800
-      canvas.height = 600
+      canvas.width = width
+      canvas.height = height
       canvas.getContext('2d')!.drawImage(image, 0, 0, canvas.width, canvas.height)
       const texture = new THREE.CanvasTexture(canvas)
       texture.colorSpace = THREE.SRGBColorSpace
       texture.anisotropy = 4
       resolve(texture)
     }
-    image.onerror = () => reject(new Error('Bild für die Staffelei konnte nicht geladen werden'))
+    image.onerror = () => reject(new Error('Bild für die Straße konnte nicht geladen werden'))
     image.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`
   })
 }

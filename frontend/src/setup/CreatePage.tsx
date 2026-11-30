@@ -145,7 +145,7 @@ export default function CreatePage() {
           <p className="wizard__eyebrow">Die Weihnachtsstraße</p>
           <h2>Verschenke einen Adventskalender zum Spazierengehen</h2>
           <p className="wizard__text">
-            24 Häuser, 24 Minispiele und jeden Tag eine kleine Überraschung. In fünf kurzen Schritten
+            24 Häuser, 24 Minispiele und jeden Tag eine kleine Überraschung. In wenigen Schritten
             baust du einen Adventskalender für deine Liebsten.
           </p>
           {scannedDay && (

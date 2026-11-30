@@ -2,6 +2,8 @@ import { DEFAULT_CALENDAR_YEAR, TOTAL_DAYS } from '../lib/calendar.ts'
 import { PREVIEW_KEY } from '../lib/devPreview.ts'
 import { TREE_PLACE } from '../lib/places.ts'
 import { emptyProgress } from '../lib/storage.ts'
+import { polar, RADIUS, stampCut } from '../minigames/games/snowflake/model.ts'
+import type { Cut } from '../minigames/games/snowflake/model.ts'
 import { useStore } from '../state/store.ts'
 import type { AppState } from '../state/store.ts'
 import { parsePreviewRoute } from './routes.ts'
@@ -18,8 +20,34 @@ const SAMPLE_COLORING = {
   },
 }
 
+/** Zackenrand außen: abwechselnd tiefe und flache Kerben über den ganzen Keil. */
+function crown(depth: number, teeth: number): Cut {
+  const inner = Array.from({ length: 2 * teeth + 1 }, (_, i) => polar(-20 + (40 * i) / (2 * teeth), i % 2 ? RADIUS - depth : RADIUS))
+  const outer = [polar(20, 1250), polar(0, 1250), polar(-20, 1250)]
+  return [...inner, ...outer].flatMap(([x, y]) => [Math.round(x), Math.round(y)])
+}
+
+/** Drei geschnittene Papierflocken für das Fenster von Haus 19. */
+const SAMPLE_SNOWFLAKES = {
+  flakes: [
+    {
+      paper: 'white',
+      cuts: [crown(110, 3), stampCut('heart', 0, -640, 80), stampCut('circle', ...polar(15, 420), 70), stampCut('triangle', ...polar(-15, 780), 90), stampCut('circle', 0, 0, 130)],
+    },
+    {
+      paper: 'ice',
+      cuts: [crown(70, 5), stampCut('star', 0, -760, 90), stampCut('heart', ...polar(-15, 520), 80), stampCut('circle', ...polar(15, 260), 60)],
+    },
+    {
+      paper: 'white',
+      cuts: [crown(150, 2), stampCut('circle', ...polar(-15, 600), 110), stampCut('star', ...polar(15, 360), 80), stampCut('heart', 0, -800, 60)],
+    },
+  ],
+  draft: null,
+}
+
 /** Spielstände, die nach dem Lösen auf der Straße sichtbar werden. */
-const SOLVED_GAMES: Partial<Record<number, unknown>> = { 4: SAMPLE_COLORING }
+const SOLVED_GAMES: Partial<Record<number, unknown>> = { 4: SAMPLE_COLORING, 19: SAMPLE_SNOWFLAKES }
 
 /** Die Tage 1 bis `lastDay` gelten als erledigt: Schlüssel, Abschluss und ggf. der gelöste Spielstand. Selfies gibt es keine. */
 function completeThrough(state: AppState, lastDay: number, timestamp: string): void {
@@ -80,7 +108,11 @@ export function createPreviewState(route: PreviewRoute): AppState {
       state.today = day === 1 ? `${DEFAULT_CALENDAR_YEAR}-11-30` : decemberDate(day - 1)
     }
     if (route.status === 'locked' || route.status === 'available') delete state.progress.keys[day]
-    if (route.status === 'completed') state.progress.completed[day] = timestamp
+    if (route.status === 'completed') {
+      state.progress.completed[day] = timestamp
+      // Gelöst heißt auch: Was das Spiel auf der Straße hinterlässt, ist schon da.
+      if (SOLVED_GAMES[day] !== undefined) state.progress.games[day] = structuredClone(SOLVED_GAMES[day])
+    }
   }
   if (screen === 'scanner') {
     delete state.progress.keys[day]

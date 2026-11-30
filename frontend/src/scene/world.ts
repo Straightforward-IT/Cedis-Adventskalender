@@ -2,6 +2,10 @@
 
 /** Mitte der Fahrbahn (z) – hier steht die Kamera beim Blick die Straße entlang. */
 export const ROAD_CENTER_Z = 5.5
+/** Breite der Fahrbahn. */
+export const ROAD_WIDTH = 5
+/** Hier, links vom Straßenschild, endet die Häuserzeile – die Straße führt weiter in den Wald. */
+export const ROAD_START_X = -14
 /** Abstand der Laternen auf der Häuserseite zu den Fassaden. */
 export const STREET_LANTERN_Z = 2.55
 /** Der Weihnachtsbaum steht mitten auf dem Platz, in der Achse der Fahrbahn. */

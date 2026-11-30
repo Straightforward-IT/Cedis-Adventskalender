@@ -6,6 +6,7 @@ import { Builder } from './batch.ts'
 import { GARAGE_AFTER_DAY } from './houseSpec.ts'
 import type { StreetLayout } from './houseSpec.ts'
 import { addGarage } from './garage.ts'
+import { addForestRoad, clearOfForestRoad, forestGround, forestRoadLanterns, forestRoadTrees } from './forestRoad.ts'
 import { MARKET_CLEARING } from './marketLayout.ts'
 import { createGlowMaterial } from './materials.ts'
 import type { TimeUniform } from './materials.ts'
@@ -13,14 +14,21 @@ import { BERRY, BULB_COLORS, GOLD, IRON, PINE, SNOW, WOOD, WOOD_DARK, col } from
 import { addBulb, addFir, addGift, addMound, addSnowman, decoGlow, haloOf } from './props.ts'
 import type { Builders } from './props.ts'
 import { createSignTexture } from './textures.ts'
-import { PLAZA_RADIUS, ROAD_CENTER_Z, SIGN_Z, STREET_LANTERN_Z, TREE_HEIGHT, TREE_Z } from './world.ts'
+import {
+  PLAZA_RADIUS,
+  ROAD_CENTER_Z,
+  ROAD_START_X,
+  ROAD_WIDTH,
+  SIGN_Z,
+  STREET_LANTERN_Z,
+  TREE_HEIGHT,
+  TREE_Z,
+} from './world.ts'
 
 /** Aufteilung der Straße in der Tiefe (z): Vorgarten, Gehweg, Fahrbahn, Zaun. */
 const SIDEWALK_Z = 1.3
 const KERB_Z = 3
-const ROAD_WIDTH = 5
 const FENCE_Z = 12.5
-const ROAD_START_X = -14
 /** Hinter der rechten Ecke dieses Hauses lugt nach „Eingeschneit!“ ein Wichtel hervor. */
 const PEEKING_ELF_DAY = 9
 
@@ -69,20 +77,20 @@ function addGround(builders: Builders, layout: StreetLayout): void {
   }
 }
 
-export function addStreetLantern({ solid, glow, halo, rnd }: Builders, x: number, z: number): void {
+export function addStreetLantern({ solid, glow, halo, rnd }: Builders, x: number, z: number, y = 0): void {
   const iron = col(IRON)
   const warm = col(LANTERN_LIGHT)
   // Laternen gehen – wie die Lichterketten – erst nach Haus 3 an.
   const light = { ...decoGlow(rnd, 0.06), string: 'lamp' as const }
-  solid.cylinder(x, 0.12, z, 0.16, 0.12, 0.24, 8, iron)
-  solid.cylinder(x, 1.6, z, 0.055, 0.045, 2.8, 6, iron)
-  solid.cylinder(x, 3.02, z, 0.12, 0.2, 0.08, 6, iron)
-  glow.cylinder(x, 3.3, z, 0.17, 0.22, 0.5, 6, [warm, col('#fff0c4')], undefined, light)
-  solid.cylinder(x, 3.63, z, 0.3, 0.05, 0.2, 6, iron)
-  solid.sphere(x, 3.8, z, 0.05, 0.06, 0.05, iron)
+  solid.cylinder(x, y + 0.12, z, 0.16, 0.12, 0.24, 8, iron)
+  solid.cylinder(x, y + 1.6, z, 0.055, 0.045, 2.8, 6, iron)
+  solid.cylinder(x, y + 3.02, z, 0.12, 0.2, 0.08, 6, iron)
+  glow.cylinder(x, y + 3.3, z, 0.17, 0.22, 0.5, 6, [warm, col('#fff0c4')], undefined, light)
+  solid.cylinder(x, y + 3.63, z, 0.3, 0.05, 0.2, 6, iron)
+  solid.sphere(x, y + 3.8, z, 0.05, 0.06, 0.05, iron)
 
-  halo.billboard(x, 3.3, z, 3.8, 3.8, haloOf(warm, 0.5), light)
-  halo.quad(x, 0.06, z + 0.4, 7.5, 6.2, haloOf(warm, 0.3), FLAT, light)
+  halo.billboard(x, y + 3.3, z, 3.8, 3.8, haloOf(warm, 0.5), light)
+  halo.quad(x, y + 0.06, z + 0.4, 7.5, 6.2, haloOf(warm, 0.3), FLAT, light)
 }
 
 /** Wo entlang der Häuserzeile Laternen stehen (x, alle bei z = STREET_LANTERN_Z) – nur in jeder zweiten Lücke. */
@@ -228,8 +236,27 @@ function createFirGeometry(rnd: Random): THREE.BufferGeometry {
   return builders.solid.batch.build('lit')
 }
 
-function createForest(layout: StreetLayout, material: THREE.Material, rnd: Random, halfpipeSite: THREE.Vector3) {
-  const trees: { x: number; z: number; height: number; afterHouse?: number }[] = []
+/** Die Straße führt am Anfang weiter in den Wald – mit ein paar Laternen, bis sie zwischen den Tannen verschwindet. */
+function addRoadIntoForest(builders: Builders): void {
+  addForestRoad(builders)
+  for (const { x, y, z } of forestRoadLanterns()) addStreetLantern(builders, x, z, y)
+}
+
+interface ForestTree {
+  x: number
+  z: number
+  height: number
+  afterHouse?: number
+}
+
+function createForest(
+  layout: StreetLayout,
+  material: THREE.Material,
+  rnd: Random,
+  halfpipeSite: THREE.Vector3,
+  roadside: readonly ForestTree[],
+) {
+  const trees: ForestTree[] = []
   const from = -52
   const to = layout.treeX + 52
 
@@ -275,6 +302,8 @@ function createForest(layout: StreetLayout, material: THREE.Material, rnd: Rando
     trees.push({ x, z: 31 + rnd.range(0, 5), height: rnd.range(5, 9) })
     if (rnd.chance(0.7)) trees.push({ x: x + rnd.range(-1, 1), z: 40 + rnd.range(0, 16), height: rnd.range(6, 11) })
   }
+  // Entlang der Waldstraße am Anfang (mit eigenem Zufall, damit der übrige Wald bleibt, wie er war)
+  trees.push(...roadside)
 
   const forest = new THREE.InstancedMesh(createFirGeometry(rnd), material, trees.length)
   const matrix = new THREE.Matrix4()
@@ -287,12 +316,16 @@ function createForest(layout: StreetLayout, material: THREE.Material, rnd: Rando
   trees.forEach((tree) => {
     const girth = tree.height * rnd.range(0.85, 1.15)
     rotation.setFromAxisAngle(up, rnd.range(0, Math.PI * 2))
-    matrix.compose(new THREE.Vector3(tree.x, 0, tree.z), rotation, new THREE.Vector3(girth, tree.height, girth))
+    // Am Anfang der Straße steigt der Waldboden an – die Tannen stehen auf dem Hang.
+    const ground = forestGround(tree.x, tree.z)
+    matrix.compose(new THREE.Vector3(tree.x, ground, tree.z), rotation, new THREE.Vector3(girth, tree.height, girth))
     const shadeAmount = rnd.range(0.74, 1)
     // Den Baum direkt am linken Torpfeiler auslassen; die übrigen Bäume behalten ihre Zufallswerte.
     if (Math.abs(tree.x - layout.gateX) < 2 && tree.z > 0 && tree.z < ROAD_CENTER_Z - 1) return
     // Auf der Lichtung rund um den großen Baum steht der Weihnachtsmarkt.
     if (Math.hypot(tree.x - layout.treeX, tree.z - TREE_Z) < MARKET_CLEARING) return
+    // Auf der Waldstraße wächst nichts.
+    if (!clearOfForestRoad(tree.x, tree.z, tree.height)) return
     forest.setMatrixAt(visibleTrees, matrix)
     forest.setColorAt(visibleTrees, tint.setRGB(shadeAmount * 0.92, shadeAmount * 0.96, shadeAmount))
     if (tree.afterHouse === SKI_HOUSE_DAY) {
@@ -338,6 +371,8 @@ export function createEnvironment(
 ): Environment {
   const rnd = createRandom(hashSeed(seed, 'umgebung'))
   const ground = createBuilders(rnd)
+  // Eigener Zufall für die Waldstraße – so bleibt alles andere, wie es war.
+  const roadRnd = createRandom(hashSeed(seed, 'waldstrasse'))
   const treeLights = createBuilders(rnd)
 
   addGround(ground, layout)
@@ -347,6 +382,7 @@ export function createEnvironment(
   addEntrance(ground, layout)
   addGarage(ground, layout.garage.x)
   addChristmasTree(ground, treeLights, layout)
+  addRoadIntoForest({ ...ground, rnd: roadRnd })
 
   const glowMaterial = createGlowMaterial(time)
   const haloMaterial = createGlowMaterial(time, { halo: true })
@@ -362,7 +398,13 @@ export function createEnvironment(
   const gapX = (home.x + home.spec.width / 2 + neighbor.x - neighbor.spec.width / 2) / 2
   // Weiter hinten, damit Halfpipe und Plattformen durch die Lücke zwischen den Häusern ganz zu sehen sind.
   const halfpipeSite = new THREE.Vector3(gapX, 0.02, -Math.max(home.spec.depth, neighbor.spec.depth) - 3.7)
-  const { forest, setHalfpipeClearing } = createForest(layout, solidMaterial, rnd, halfpipeSite)
+  const { forest, setHalfpipeClearing } = createForest(
+    layout,
+    solidMaterial,
+    rnd,
+    halfpipeSite,
+    forestRoadTrees(roadRnd),
+  )
 
   const meshes: THREE.Mesh[] = [
     new THREE.Mesh(ground.solid.batch.build('lit'), solidMaterial),

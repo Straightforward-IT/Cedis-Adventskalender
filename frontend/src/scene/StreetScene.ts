@@ -32,6 +32,8 @@ import { HoopShot } from './hoopShot.ts'
 import { createSantaWindows } from './santaWindows.ts'
 import { createFrostedWindows } from './frostedWindows.ts'
 import type { FrostedWindows } from './frostedWindows.ts'
+import { createPaperSnowflakes } from './paperSnowflakes.ts'
+import type { PaperSnowflakes } from './paperSnowflakes.ts'
 import type { SantaWindows } from './santaWindows.ts'
 import { buildHoop, GARAGE_PLAQUE } from './garage.ts'
 import { buildSleighWithSanta } from './sleigh.ts'
@@ -418,6 +420,8 @@ export class StreetScene {
   private readonly facadeWindows = new Map<number, HouseAnchors['windows']>()
   /** Vor „Eingeschneit!“: Eisblumen und Schnee auf den Fenstern von Haus 9. */
   private frosted: { windows: FrostedWindows; day: number } | null = null
+  /** Nach dem Schneeflocken-Schnitt: die Papierflocken im Fenster von Haus 19. */
+  private paperFlakes: { flakes: PaperSnowflakes; day: number } | null = null
   /** Nach dem Holzhacken: Wichtel am Kamin und Flammen aus dem Schornstein. */
   private fireplace: { window: Fireplace; flames: ChimneyFlames | null; day: number } | null = null
   /** Das selbst verzierte Lebkuchenhaus im Fenster von Haus 7. */
@@ -1348,6 +1352,32 @@ export class StreetScene {
     this.frosted!.windows.group.visible = true
   }
 
+  /**
+   * Schneeflocken-Schnitt: Die selbst geschnittenen Flocken (als SVG-Bild der Scheibe) kleben
+   * im größten Fenster von Haus `day`. Mit null verschwinden sie wieder.
+   */
+  setPaperSnowflakes(day: number | null, svg: string | null = null): void {
+    const windows = day === null ? undefined : this.facadeWindows.get(day)
+    if (!windows?.length || svg === null) {
+      if (this.paperFlakes) this.paperFlakes.flakes.group.visible = false
+      if (this.inspecting?.id === 'paper-snowflakes') this.stopInspecting()
+      return
+    }
+    if (this.paperFlakes?.day !== day) {
+      if (this.paperFlakes) {
+        this.paperFlakes.flakes.group.removeFromParent()
+        this.paperFlakes.flakes.dispose()
+      }
+      const window = windows.reduce((best, w) => (w.width * w.height > best.width * best.height ? w : best))
+      const flakes = createPaperSnowflakes(window)
+      this.disposables.push(flakes)
+      this.stop(day!).group.add(flakes.group)
+      this.paperFlakes = { flakes, day: day! }
+    }
+    this.paperFlakes!.flakes.group.visible = true
+    this.paperFlakes!.flakes.show(svg)
+  }
+
   /** Lichterketten an Häusern und Bäumen an- oder ausschalten (an erst nach Haus 3). */
   setStringLights(on: boolean): void {
     // Steht der große Auftritt noch aus oder läuft er gerade, bestimmt er selbst, was leuchtet.
@@ -1737,6 +1767,21 @@ export class StreetScene {
     const ginger = this.gingerbread
     if (ginger?.mesh.visible) {
       list.push({ id: 'gingerbread', label: 'Lebkuchenhaus im Fenster', object: ginger.mesh, view: (out) => front(world(ginger.mesh, 0, 110, 0), 1.9, 38, 0.1)(out) })
+    }
+    const paperFlakes = this.paperFlakes
+    if (paperFlakes?.flakes.group.visible) {
+      const pane = paperFlakes.flakes.group.children[0]
+      list.push({
+        id: 'paper-snowflakes',
+        label: 'Schneeflocken im Fenster',
+        object: paperFlakes.flakes.group,
+        // Gerade vors Fenster: Die ganze Scheibe samt Rahmen soll ins Bild passen – im Hochformat
+        // bestimmt die Breite (gut 1,1 m mit Rahmen), wie weit die Kamera zurückbleibt.
+        view: (out) => {
+          const fitWidth = 1.1 / (2 * Math.tan(THREE.MathUtils.degToRad(38 / 2)) * this.camera.aspect)
+          front(world(pane), Math.max(2.6, fitWidth), 38, 0.1)(out)
+        },
+      })
     }
     const chain = this.lightChain
     if (chain?.group.visible) {

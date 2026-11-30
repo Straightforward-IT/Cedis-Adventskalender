@@ -1,0 +1,342 @@
+/* Schneeflocken-Schnitt: falten, schneiden, aufklappen, ans Fenster kleben. */
+
+.sf {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  text-align: center;
+}
+
+.sf__board {
+  /* Hochkant – auf dem Handy so groß, dass Text und Knöpfe darunter noch Platz haben. */
+  width: 100%;
+  max-width: max(280px, min(440px, calc((100svh - 300px) * 0.714)));
+  overflow: hidden;
+  border-radius: 20px;
+  box-shadow: 0 8px 22px rgb(40 50 70 / 0.24);
+}
+
+.sf__board svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.sf[data-phase='fold'] .sf__board svg,
+.sf[data-phase='cut'] .sf__board svg {
+  touch-action: none;
+}
+
+.sf[data-phase='fold'] .sf__board svg {
+  cursor: grab;
+}
+
+.sf[data-phase='cut'] .sf__board svg {
+  cursor: crosshair;
+}
+
+/* ---------------------------------------------------------- Papier auf dem Brett */
+
+.sf-view {
+  transform-box: view-box;
+  transform-origin: 0 0;
+  transition: transform 0.65s cubic-bezier(0.45, 0, 0.2, 1);
+}
+
+.sf-layer {
+  stroke: rgb(30 50 80 / 0.22);
+  stroke-width: 1;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+
+.sf-crease {
+  fill: none;
+  stroke: #000;
+  stroke-opacity: 0.06;
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+}
+
+.sf-foldline {
+  stroke: #6f88a6;
+  stroke-width: 2.5;
+  stroke-dasharray: 7 6;
+  stroke-linecap: round;
+  vector-effect: non-scaling-stroke;
+  animation: sf-march 0.9s linear infinite;
+}
+
+@keyframes sf-march {
+  to { stroke-dashoffset: -13; }
+}
+
+.sf-arrow {
+  pointer-events: none;
+  animation: sf-nudge 1.4s ease-in-out infinite;
+}
+
+.sf-arrow path:first-child {
+  fill: none;
+  stroke: var(--gold);
+  stroke-width: 4;
+  stroke-linecap: round;
+  stroke-dasharray: 2 9;
+}
+
+.sf-arrow__head {
+  fill: var(--gold);
+}
+
+@keyframes sf-nudge {
+  0%, 100% { opacity: 0.55; }
+  50% { opacity: 1; }
+}
+
+.sf-trace {
+  fill: rgb(194 72 60 / 0.16);
+  stroke: var(--berry);
+  stroke-width: 2.5;
+  stroke-dasharray: 6 5;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+  pointer-events: none;
+}
+
+.sf-ghost {
+  fill: rgb(232 176 74 / 0.12);
+  stroke: var(--gold);
+  stroke-width: 2.5;
+  stroke-dasharray: 6 6;
+  vector-effect: non-scaling-stroke;
+  pointer-events: none;
+  animation: sf-nudge 1.6s ease-in-out infinite;
+}
+
+.sf-scissors {
+  font-size: 26px;
+  text-anchor: middle;
+  dominant-baseline: central;
+  pointer-events: none;
+  transform: translate(14px, -18px);
+}
+
+/* ---------------------------------------------------------- Aufklappen */
+
+.sf-copy {
+  transform-box: view-box;
+  transform-origin: 0 0;
+  transition: transform 0.8s cubic-bezier(0.3, 0.7, 0.2, 1);
+}
+
+.sf-fall {
+  transform-box: view-box;
+  transform-origin: 0 0;
+  transition:
+    transform 1.3s cubic-bezier(0.5, 0, 0.9, 0.6),
+    opacity 1.3s ease-in;
+}
+
+.sf-fall[data-dropped='true'] {
+  transform: translateY(1700px);
+  opacity: 0;
+}
+
+/* ---------------------------------------------------------- Fenster */
+
+.sf-frame {
+  fill: #fbf6ee;
+  stroke: #d9c9ae;
+  stroke-width: 2;
+}
+
+.sf-muntin {
+  fill: #f6efe2;
+}
+
+.sf-sill {
+  fill: #c98f5a;
+  stroke: #9c6a3d;
+  stroke-width: 2;
+}
+
+.sf-snow {
+  fill: #fff;
+  opacity: 0.7;
+  animation: sf-snowfall 16s linear infinite;
+}
+
+@keyframes sf-snowfall {
+  from { transform: translateY(0); }
+  to { transform: translateY(468px); }
+}
+
+.sf-candle ellipse {
+  transform-box: fill-box;
+  transform-origin: center bottom;
+  animation: sf-flicker 1.8s ease-in-out infinite;
+}
+
+@keyframes sf-flicker {
+  0%, 100% { transform: scale(1, 1); }
+  40% { transform: scale(0.85, 1.1); }
+  70% { transform: scale(1.08, 0.94); }
+}
+
+.sf-slot {
+  cursor: pointer;
+  outline: none;
+}
+
+.sf-slot:focus-visible {
+  filter: drop-shadow(0 0 6px var(--gold));
+}
+
+.sf-slot[data-new='true'] {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: sf-stick 0.6s cubic-bezier(0.3, 1.4, 0.5, 1);
+}
+
+@keyframes sf-stick {
+  from { transform: scale(1.3) rotate(-10deg); opacity: 0; }
+  to { transform: none; opacity: 1; }
+}
+
+.sf-slot__ring {
+  fill: rgb(255 255 255 / 0.07);
+  stroke: rgb(255 255 255 / 0.55);
+  stroke-width: 2;
+  stroke-dasharray: 7 6;
+}
+
+.sf-slot--empty:hover .sf-slot__ring {
+  fill: rgb(255 255 255 / 0.14);
+}
+
+.sf-slot--empty[data-next='true'] .sf-slot__ring {
+  animation: sf-glow 1.6s ease-in-out infinite;
+}
+
+@keyframes sf-glow {
+  0%, 100% { stroke: rgb(255 255 255 / 0.45); }
+  50% { stroke: var(--gold); }
+}
+
+.sf-slot__mark {
+  fill: rgb(255 255 255 / 0.8);
+  font-family: var(--font-display);
+  font-size: 30px;
+  text-anchor: middle;
+  dominant-baseline: central;
+  pointer-events: none;
+}
+
+/* ---------------------------------------------------------- Unter dem Brett */
+
+.sf__status {
+  min-height: 1.5em;
+  max-width: 440px;
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 1.1rem;
+  color: var(--cocoa);
+}
+
+.sf__status[data-tone='hint'] {
+  color: var(--berry);
+}
+
+.sf__status[data-tone='done'] {
+  color: var(--pine);
+}
+
+.sf__papers,
+.sf__tools,
+.sf__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+}
+
+.sf__paper {
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: 2px solid rgb(58 42 34 / 0.3);
+  border-radius: 50%;
+  cursor: pointer;
+  transition: transform 0.12s ease, box-shadow 0.12s ease;
+}
+
+.sf__paper[aria-checked='true'] {
+  border-color: #3a2a22;
+  box-shadow: 0 0 0 3px #fffdf8, 0 0 0 6px var(--gold);
+  transform: scale(1.08);
+}
+
+.sf__tools {
+  gap: 8px;
+}
+
+.sf__tool {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35em;
+  min-width: 48px;
+  height: 48px;
+  padding: 0 0.9em;
+  border: 2px solid rgb(58 42 34 / 0.2);
+  border-radius: 999px;
+  background: #fffdf8;
+  color: var(--cocoa);
+  font-family: var(--font-display);
+  font-size: 1rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.sf__tool--stamp {
+  padding: 0;
+}
+
+.sf__tool svg {
+  width: 24px;
+  height: 24px;
+  fill: var(--cocoa);
+}
+
+.sf__tool[aria-checked='true'] {
+  border-color: var(--berry);
+  background: var(--berry);
+  color: var(--cream);
+}
+
+.sf__tool[aria-checked='true'] svg {
+  fill: var(--cream);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sf-view,
+  .sf-copy,
+  .sf-fall {
+    transition: none;
+  }
+
+  .sf-foldline,
+  .sf-arrow,
+  .sf-ghost,
+  .sf-snow,
+  .sf-candle ellipse,
+  .sf-slot[data-new='true'],
+  .sf-slot--empty[data-next='true'] .sf-slot__ring {
+    animation: none;
+  }
+}

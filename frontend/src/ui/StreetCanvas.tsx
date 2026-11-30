@@ -6,6 +6,7 @@ import { GATE_DAY, SKI_HOUSE_DAY, TREE_PLACE } from '../lib/places.ts'
 import { artworkSvg, isComplete, restoreColoring } from '../minigames/games/coloring/artwork.ts'
 import { isBuilt, restoreState as restoreGingerbread } from '../minigames/games/gingerbread/model.ts'
 import { LAMP_COLORS } from '../minigames/games/lights/model.ts'
+import { restoreState as restoreSnowflakes, windowSvg } from '../minigames/games/snowflake/model.ts'
 import type { StreetScene } from '../scene/StreetScene.ts'
 import { attachScene, closeHouse, dismissHint, hitSquirrel, selectHouse } from '../state/flow.ts'
 import { highlightedDay, houseStatus, useStore } from '../state/store.ts'
@@ -44,6 +45,8 @@ const HOOP_DAY = 14
 const JUMP_DAY = 15
 /** Rentiere gesucht!: Danach streifen Rudolph und die fünf gefundenen Rentiere über die Wiese gegenüber. */
 const MEADOW_REINDEER_DAY = 16
+/** Schneeflocken-Schnitt: Danach kleben die selbst geschnittenen Flocken im Fenster von Haus 19. */
+const SNOWFLAKE_DAY = 19
 
 const sceneModule = import('../scene/StreetScene.ts')
 
@@ -89,6 +92,14 @@ function syncScene(scene: StreetScene): () => void {
         { icing: ginger.icing, candies: ginger.candies },
       )
       scene.setSkiHalfpipe(houseStatus(state, SKI_HOUSE_DAY) === 'completed')
+      // Die drei Papierflocken aus Haus 19 kleben an dessen Fensterscheibe.
+      const snowflakes = houseStatus(state, SNOWFLAKE_DAY) === 'completed'
+        ? restoreSnowflakes(state.progress.games[SNOWFLAKE_DAY]).flakes
+        : []
+      scene.setPaperSnowflakes(
+        snowflakes.some(Boolean) ? SNOWFLAKE_DAY : null,
+        snowflakes.some(Boolean) ? windowSvg(snowflakes) : null,
+      )
       // Erst nach dem Lichterketten-Schlamassel leuchten überall in der Straße Lichterketten.
       // Wurde es eben gelöst, gehen sie nach der Rückkehr auf die Straße Haus für Haus an.
       // Beim Einrichten (festiveLights) brennen sie von Anfang an – ohne den großen Auftritt.

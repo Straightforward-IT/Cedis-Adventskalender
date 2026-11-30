@@ -13,6 +13,8 @@ QR-Code scannen → Haus entdecken → Selfie → Tür geht auf → Minispiel �
 - **Die Straße** (three.js): 24 Häuser, die aus einer Saat gewürfelt werden – Dachform, Farben,
   Fenster, Lichterketten, Deko und Schnee. Jedes Gerät sieht dieselbe Straße. Wischen läuft die
   Straße entlang, „Zum Baum schauen“ (oder zwei Finger) dreht den Blick bis zum Weihnachtsbaum.
+  Beim Blick zurück führt die Straße hinter dem Schild weiter (`frontend/src/scene/forestRoad.ts`):
+  an Laternen vorbei in Kurven einen bewaldeten Hang hinauf, bis sie zwischen den Tannen verschwindet.
 - **Der Weihnachtsmarkt** (`frontend/src/scene/market*.ts`): Hinter dem offenen Tor steht der Baum
   mitten auf einem Markt. Wischen führt im Kreis um den Baum – Station für Station: Glühweinstand,
   Kinderkarussell, Lebkuchenbude, Santas Schlitten auf der Bühne, „Sterne & Kugeln“,

@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fetchReward, unlockHouse } from '../api/client.ts'
 import { isDevPreview, PREVIEW_KEY } from '../lib/devPreview.ts'
+import { restoreState as restoreSnowflakes } from '../minigames/games/snowflake/model.ts'
 import * as storage from '../lib/storage.ts'
 import { bootstrap, completeGame, finishSelfie, saveGameState, submitScan, submitToken } from '../state/flow.ts'
 import { houseStatus, useStore } from '../state/store.ts'
@@ -88,6 +89,13 @@ describe('Dev-Routen', () => {
     expect(second.progress.games).toEqual({})
     expect(second.selfies).toEqual({})
     expect(stateFor('/dev/street?day=6').progress.games[4]).not.toBe(stateFor('/dev/street?day=6').progress.games[4])
+  })
+
+  it('klebt nach Haus 19 drei fertige Schneeflocken ins Fenster', () => {
+    expect(stateFor('/dev/street?day=19').progress.games[19]).toBeUndefined()
+    const { flakes } = restoreSnowflakes(stateFor('/dev/street?day=20').progress.games[19])
+    expect(flakes).toHaveLength(3)
+    expect(flakes.every(Boolean)).toBe(true)
   })
 })
 

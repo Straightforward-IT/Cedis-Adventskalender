@@ -66,6 +66,11 @@ const SHOWCASE_FLOORS: Partial<Record<number, number | 'top'>> = { 1: 1, 15: 'to
  */
 const HEARTH_HOUSES = new Set([10])
 /**
+ * Fenster für Papierflocken: immer hell und ohne Deko davor – nach dem Schneeflocken-Schnitt
+ * (Haus 19) kleben dort die selbst geschnittenen Flocken an der Scheibe.
+ */
+const PAPER_FLAKE_HOUSES = new Set([19])
+/**
  * Häuser mit Balkon zur Straße: Im ersten Obergeschoss wird das rechte Fenster zur
  * Balkontür, davor ein schneebedeckter Balkon mit Geländer (Haus 12 – dort geht es
  * im Spiel über den Balkon wieder hinaus – und Haus 16).
@@ -692,7 +697,8 @@ class HouseBuilder {
         const balcony = BALCONY_HOUSES.has(spec.day) && floor === 1 && column === spec.columns - 1
         const showcaseFloor = SHOWCASE_FLOORS[spec.day]
         const showcase = showcaseFloor === floor || (showcaseFloor === 'top' && floor === spec.floors - 1)
-        const lit = rnd.chance(0.82) || showcase || hearth || balcony
+        const bare = PAPER_FLAKE_HOUSES.has(spec.day)
+        const lit = rnd.chance(0.82) || showcase || hearth || balcony || bare
         if (balcony) {
           // Die Balkontür reicht fast bis zum Boden des Geschosses.
           const doorSill = base + 0.08
@@ -702,7 +708,7 @@ class HouseBuilder {
           this.addBalcony(x, base)
           continue
         }
-        this.window(x, sill, width, height, lit, { spill: floor === 0, showcase, hearth })
+        this.window(x, sill, width, height, lit, { spill: floor === 0, showcase, hearth, bare })
         this.windowRects.push({ x, y: sill, width, height, arched: spec.windows.style === 'arched' && !hearth })
       }
     }
@@ -749,7 +755,7 @@ class HouseBuilder {
     width: number,
     height: number,
     lit: boolean,
-    options: { plain?: boolean; spill?: boolean; showcase?: boolean; hearth?: boolean; balcony?: boolean } = {},
+    options: { plain?: boolean; spill?: boolean; showcase?: boolean; hearth?: boolean; balcony?: boolean; bare?: boolean } = {},
   ): void {
     const { solid, glow, halo, spec, trim } = this
     // Ins Kaminfenster soll man ungestört hineinschauen – ohne Sprossen.
@@ -771,8 +777,8 @@ class HouseBuilder {
       if (options.showcase) {
         this.showcase.push({ x, y: sill, width, height: rectHeight, light })
         this.skipDecoRandom(spec.windows.deco)
-      } else if (options.balcony) {
-        // Balkontür: ohne Fensterdeko, dieselben Zufallszahlen wie sonst.
+      } else if (options.balcony || options.bare) {
+        // Balkontür und Flockenfenster: ohne Fensterdeko, dieselben Zufallszahlen wie sonst.
         this.skipDecoRandom(spec.windows.deco)
       } else if (options.hearth) {
         this.hearth = { x, y: sill, width, height: rectHeight, light }

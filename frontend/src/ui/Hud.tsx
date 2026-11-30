@@ -128,11 +128,6 @@ export function Hud() {
         <div className="hud__chips">
           <SquirrelCount />
           <SnowOMeter />
-          {/* Wer selbst eine Straße verschenken möchte, kommt hier zum Einrichten (`?neu` verhindert die Umleitung zurück). */}
-          <a className="chip chip--gift" href="/?neu" aria-label="Eine eigene Weihnachtsstraße verschenken">
-            <IconGift />
-            <span className="chip__label">Verschenken</span>
-          </a>
         </div>
       </header>
 
@@ -163,15 +158,31 @@ export function Hud() {
           {todaysHouse ? (
             <button type="button" className="chip" onClick={() => visitHouse(todaysHouse)}>
               <IconStar />
-              Heute: {placeName(todaysHouse)}
+              <span>
+                <span className="chip__wide">Heute: </span>
+                {placeName(todaysHouse)}
+              </span>
             </button>
           ) : (
             <span />
           )}
+          {/* Wer selbst eine Straße verschenken möchte, kommt hier zum Einrichten (`?neu` verhindert die Umleitung zurück). */}
+          <a className="chip chip--gift" href="/?neu" aria-label="Eine eigene Weihnachtsstraße verschenken">
+            <IconGift />
+            <span className="chip__label">Verschenken</span>
+          </a>
           {!sceneFailed && (
             <button type="button" className="chip" aria-pressed={turned} onClick={toggleLook}>
               {towardsTree ? <IconTree /> : <IconHouses />}
-              {towardsTree ? 'Zum Baum schauen' : atEnd ? 'Zurückschauen' : 'Zu den Häusern'}
+              {towardsTree ? (
+                <span>
+                  Zum Baum<span className="chip__wide"> schauen</span>
+                </span>
+              ) : atEnd ? (
+                'Zurückschauen'
+              ) : (
+                'Zu den Häusern'
+              )}
             </button>
           )}
         </div>

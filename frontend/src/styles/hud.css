@@ -121,6 +121,23 @@
   gap: 10px;
 }
 
+/* Schmale Handys: Damit „Heute“, Verschenken und der Blickwechsel in eine Zeile passen,
+   werden die Beschriftungen kürzer und die Chips etwas enger. */
+@media (max-width: 420px) {
+  .hud__row {
+    gap: 6px;
+  }
+
+  .hud__row .chip {
+    padding: 0 12px 0 10px;
+    gap: 6px;
+  }
+
+  .chip__wide {
+    display: none;
+  }
+}
+
 .chip {
   display: inline-flex;
   align-items: center;
@@ -397,10 +414,9 @@
 
 /* ------------------------------------------------ Eichhörnchen-Zähler */
 
+/* Eichhörnchen und Schnee-o-Meter nebeneinander am rechten Rand. */
 .hud__chips {
   display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
   align-items: flex-start;
   gap: 8px;
 }
