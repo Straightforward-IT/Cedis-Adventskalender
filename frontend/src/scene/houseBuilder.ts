@@ -44,6 +44,7 @@ import {
   haloOf,
 } from './props.ts'
 import type { Builders } from './props.ts'
+import { roofSnowGeometry } from './roofSnow.ts'
 
 const ROOF_THICKNESS = 0.14
 const FRONT_OVERHANG = 0.3
@@ -427,46 +428,33 @@ class HouseBuilder {
   /** Dachhaut samt Schneedecke entlang eines Profils, zwischen zFront und zBack. */
   private roofSurface(profile: readonly Point[], zFront: number, zBack: number, scale = 1): void {
     const { solid } = this
-    const snowDepth = this.spec.roof.snow * scale
     const thickness = ROOF_THICKNESS * scale
     const outward = zFront > zBack ? 1 : -1
     for (let i = 0; i < profile.length - 1; i++) {
       solid.slab(profile[i], profile[i + 1], thickness, zFront, zBack, this.roofColor)
-      solid.slab(
-        profile[i],
-        profile[i + 1],
-        snowDepth,
-        zFront + outward * 0.05,
-        zBack - outward * 0.05,
-        this.snow,
-        thickness,
-      )
     }
-
-    // Runde Schneewülste an Traufen, Knicken und First kaschieren die Stöße der Platten.
-    const middle = (zFront + zBack) / 2
-    const length = Math.abs(zFront - zBack) + 0.1
-    const last = profile.length - 1
-    profile.forEach((point, i) => {
-      const before = profile[Math.max(i - 1, 0)]
-      const after = profile[Math.min(i + 1, last)]
-      const angleIn = Math.atan2(point[1] - before[1], point[0] - before[0])
-      const angleOut = Math.atan2(after[1] - point[1], after[0] - point[0])
-      const angle = i === 0 ? angleOut : i === last ? angleIn : (angleIn + angleOut) / 2
-      const lift = thickness + snowDepth * 0.45
-      const radius = snowDepth * (i === 0 || i === last ? 0.6 : 0.85)
-      solid.cylinder(
-        point[0] - Math.sin(angle) * lift,
-        point[1] + Math.cos(angle) * lift,
-        middle,
-        radius,
-        radius,
-        length,
-        7,
-        this.snow,
-        { x: Math.PI / 2 },
-      )
-    })
+    // Am First und an den Knicken klafft zwischen den Platten ein Keil – vorn und hinten zu.
+    for (let i = 1; i < profile.length - 1; i++) {
+      const [before, point, after] = [profile[i - 1], profile[i], profile[i + 1]]
+      const out = (from: Point, to: Point): Point => {
+        const length = Math.hypot(to[0] - from[0], to[1] - from[1])
+        return [point[0] - ((to[1] - from[1]) / length) * thickness, point[1] + ((to[0] - from[0]) / length) * thickness]
+      }
+      const wedge = [point, out(point, after), out(before, point)]
+      solid.polygon(wedge, zFront, this.roofColor, { flip: outward < 0 })
+      solid.polygon(wedge, zBack, this.roofColor, { flip: outward > 0 })
+    }
+    // Die Schneedecke liegt aus einem Guss darauf: rund über First und Knicke, an den Traufen
+    // über die Kante gerollt. Beim Nachwachsen (Schneekugel) wächst sie von der Dachhaut aus.
+    const snow = roofSnowGeometry(
+      profile,
+      thickness,
+      this.spec.roof.snow * scale,
+      zFront + outward * 0.05,
+      zBack - outward * 0.05,
+    )
+    solid.shape(snow, 0, 0, 0, 1, this.snow)
+    snow.dispose()
   }
 
   private roof(): void {
@@ -603,15 +591,18 @@ class HouseBuilder {
     const depth = d + 2 * FRONT_OVERHANG
     solid.pyramid(0, bodyH, -d / 2, width, spec.roof.height, depth, this.roofColor)
     // Die Schneehaube ist etwas kleiner und sitzt höher – an der Traufe schaut das Dach hervor.
-    solid.pyramid(
-      0,
-      bodyH + spec.roof.snow * 0.9,
-      -d / 2,
-      width * 0.93,
-      spec.roof.height * 0.97,
-      depth * 0.93,
-      this.snow,
-    )
+    // Nach dem Schütteln der Schneekugel wird sie auf allen vier Seiten zugleich wieder dicker.
+    solid.growing({ inset: spec.roof.snow + 0.12 }, () => {
+      solid.pyramid(
+        0,
+        bodyH + spec.roof.snow * 0.9,
+        -d / 2,
+        width * 0.93,
+        spec.roof.height * 0.97,
+        depth * 0.93,
+        this.snow,
+      )
+    })
     this.edge = {
       points: [
         [-width / 2, bodyH],

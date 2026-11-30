@@ -27,3 +27,10 @@ export function placeTitle(day: number): string {
  * ihn wie einen weiteren Ort nach den 24 Tagen.
  */
 export const TREE_PLACE = TOTAL_DAYS + 1
+
+/** „Annas Weihnachtsstraße“ – bei Namen auf s, ß, x oder z mit Apostroph („Klaus’ …“). */
+export function streetName(recipientName: string | undefined): string {
+  const name = recipientName?.trim() ?? ''
+  if (!name) return 'Weihnachtsstraße'
+  return /[sßxz]$/i.test(name) ? `${name}’ Weihnachtsstraße` : `${name}s Weihnachtsstraße`
+}

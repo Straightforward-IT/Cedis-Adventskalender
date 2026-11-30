@@ -18,6 +18,16 @@ export interface Glow {
   string?: boolean | 'lamp'
 }
 
+/**
+ * Wie Schnee auf einer Form nachwächst (siehe `SNOW_DEPTH` in materials.ts): `'up'` entlang
+ * ihrer eigenen Hochachse von unten an (Platten, Fensterbänke, Haufen), `'radial'` von ihrer
+ * Achse nach außen (liegende Zylinder), `{ axis: [x, z] }` von einer verschobenen Achse aus
+ * (in den eigenen Koordinaten der Form – z. B. vom Dach unter einem Schneewulst) oder
+ * `{ inset }` Meter entlang der Flächen nach außen. Bringt eine Form ein Attribut `collapse`
+ * mit (je Eckpunkt der Punkt bei hauchdünner Decke, z. B. die Dachschneedecke), gilt dieses.
+ */
+export type Growth = 'up' | 'radial' | { axis: readonly [x: number, z: number] } | { inset: number }
+
 export interface Rotation {
   x?: number
   y?: number
@@ -27,6 +37,8 @@ export interface Rotation {
 export type Point = readonly [x: number, y: number]
 
 const vertex = new THREE.Vector3()
+const local = new THREE.Vector3()
+const collapsed = new THREE.Vector3()
 const normal = new THREE.Vector3()
 const normalMatrix = new THREE.Matrix3()
 const blended = new THREE.Color()
@@ -43,6 +55,11 @@ export class Batch {
   private readonly glows: number[] = []
   private readonly strings: number[] = []
   private readonly sizes: number[] = []
+  /**
+   * Je Eckpunkt: wohin er rückt, wenn die Form ganz dünn ist (Verschiebung in Metern). Damit
+   * kann eine Schneedecke überall zugleich dicker werden (siehe `SNOW_DEPTH`).
+   */
+  private readonly grows: number[] = []
   private readonly indices: number[] = []
   private vertexCount = 0
 
@@ -60,21 +77,19 @@ export class Batch {
     paint: Paint,
     glow?: Glow,
     billboard?: readonly [width: number, height: number],
+    growth: Growth = 'up',
   ): void {
     const positions = geometry.getAttribute('position')
     const normals = geometry.getAttribute('normal')
     const uvs = geometry.getAttribute('uv')
+    const collapseTo = geometry.hasAttribute('collapse') ? geometry.getAttribute('collapse') : null
     const index = geometry.getIndex()
     normalMatrix.getNormalMatrix(matrix)
 
-    let minY = 0
-    let spanY = 1
-    if (!(paint instanceof THREE.Color)) {
-      if (!geometry.boundingBox) geometry.computeBoundingBox()
-      const box = geometry.boundingBox!
-      minY = box.min.y
-      spanY = Math.max(box.max.y - box.min.y, 1e-6)
-    }
+    if (!geometry.boundingBox) geometry.computeBoundingBox()
+    const box = geometry.boundingBox!
+    const minY = box.min.y
+    const spanY = Math.max(box.max.y - box.min.y, 1e-6)
 
     for (let i = 0; i < positions.count; i++) {
       vertex.fromBufferAttribute(positions, i)
@@ -84,11 +99,20 @@ export class Batch {
           : blended.lerpColors(paint[0], paint[1], (vertex.y - minY) / spanY)
       this.colors.push(color.r, color.g, color.b)
 
+      local.copy(vertex)
       if (billboard) vertex.setFromMatrixPosition(matrix)
       else vertex.applyMatrix4(matrix)
       this.positions.push(vertex.x, vertex.y, vertex.z)
       normal.fromBufferAttribute(normals, i).applyMatrix3(normalMatrix).normalize()
       this.normals.push(normal.x, normal.y, normal.z)
+      // Wohin der Punkt bei hauchdünner Schneedecke rückt
+      if (billboard) collapsed.copy(vertex)
+      else if (collapseTo) collapsed.fromBufferAttribute(collapseTo, i).applyMatrix4(matrix)
+      else if (growth === 'radial') collapsed.set(0, local.y, 0).applyMatrix4(matrix)
+      else if (growth === 'up') collapsed.set(local.x, minY, local.z).applyMatrix4(matrix)
+      else if ('axis' in growth) collapsed.set(growth.axis[0], local.y, growth.axis[1]).applyMatrix4(matrix)
+      else collapsed.copy(vertex).addScaledVector(normal, -growth.inset)
+      this.grows.push(collapsed.x - vertex.x, collapsed.y - vertex.y, collapsed.z - vertex.z)
       this.uvs.push(uvs ? uvs.getX(i) : 0, uvs ? uvs.getY(i) : 0)
       this.glows.push(glow?.phase ?? 0, glow?.twinkle ?? 0, glow?.interior ?? 0)
       this.strings.push(glow?.string === 'lamp' ? 2 : glow?.string ? 1 : 0)
@@ -110,6 +134,7 @@ export class Batch {
     geometry.setAttribute('color', new THREE.Float32BufferAttribute(this.colors, 3))
     if (kind === 'lit') {
       geometry.setAttribute('normal', new THREE.Float32BufferAttribute(this.normals, 3))
+      geometry.setAttribute('aGrow', new THREE.Float32BufferAttribute(this.grows, 3))
     } else {
       geometry.setAttribute('uv', new THREE.Float32BufferAttribute(this.uvs, 2))
       geometry.setAttribute('aGlow', new THREE.Float32BufferAttribute(this.glows, 3))
@@ -153,8 +178,20 @@ const quaternion = new THREE.Quaternion()
 /** Bequeme Formen (Quader, Zylinder, Dachflächen …) für einen Batch. Alle Maße in Metern. */
 export class Builder {
   readonly batch = new Batch()
+  private growth: Growth = 'up'
   private readonly base = new THREE.Matrix4()
   private readonly local = new THREE.Matrix4()
+
+  /** So wächst Schnee auf den Formen aus `build` nach (Standard: von unten nach oben, siehe `Growth`). */
+  growing(growth: Growth, build: () => void): void {
+    const saved = this.growth
+    this.growth = growth
+    try {
+      build()
+    } finally {
+      this.growth = saved
+    }
+  }
 
   /** Alles, was `build` hinzufügt, wird zusätzlich mit `transform` verschoben/gedreht. */
   within(transform: THREE.Matrix4, build: () => void): void {
@@ -178,12 +215,13 @@ export class Builder {
     paint: Paint,
     rotation?: Rotation,
     glow?: Glow,
+    growth: Growth = this.growth,
   ): void {
     euler.set(rotation?.x ?? 0, rotation?.y ?? 0, rotation?.z ?? 0)
     quaternion.setFromEuler(euler)
     this.local.compose(position.set(x, y, z), quaternion, scale.set(sx, sy, sz))
     this.local.premultiply(this.base)
-    this.batch.add(geometry, this.local, paint, glow)
+    this.batch.add(geometry, this.local, paint, glow, undefined, growth)
   }
 
   /** Beliebige Form (z. B. ein Kegelausschnitt), verschoben, skaliert und gedreht. */
@@ -233,7 +271,10 @@ export class Builder {
       `cylinder:${segments}:${ratio}`,
       () => new THREE.CylinderGeometry(ratio, 1, 1, segments, 1),
     )
-    this.place(geometry, x, y, z, radiusBottom, height, radiusBottom, paint, rotation, glow)
+    // Liegende Zylinder (z. B. Schneewülste an Traufe und First) wachsen von ihrer Achse aus.
+    const lying = (angle = 0) => Math.abs(Math.abs(angle) - Math.PI / 2) < 0.3
+    const growth = this.growth === 'up' && (lying(rotation?.x) || lying(rotation?.z)) ? 'radial' : this.growth
+    this.place(geometry, x, y, z, radiusBottom, height, radiusBottom, paint, rotation, glow, growth)
   }
 
   /** Kegel mit der Grundfläche bei `yBase`. */

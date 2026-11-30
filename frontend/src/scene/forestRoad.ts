@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import type { Random } from '../lib/rng.ts'
 import type { Builder } from './batch.ts'
-import { SNOW, col } from './palette.ts'
+import { SNOW, SNOW_GROUND, col } from './palette.ts'
 import { addMound } from './props.ts'
 import type { Builders } from './props.ts'
 import { ROAD_CENTER_Z, ROAD_START_X, ROAD_WIDTH } from './world.ts'
@@ -156,7 +156,8 @@ function addHillside(solid: Builder): void {
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
   geometry.setIndex(indices)
   geometry.computeVertexNormals()
-  solid.shape(geometry, 0, 0, 0, 1, col(SNOW))
+  // Boden-Schnee: Taut er (Schneekugel, Haus 22), kommt darunter Gras zum Vorschein.
+  solid.shape(geometry, 0, 0, 0, 1, col(SNOW_GROUND))
   geometry.dispose()
 }
 

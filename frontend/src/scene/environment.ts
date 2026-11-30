@@ -10,7 +10,7 @@ import { addForestRoad, clearOfForestRoad, forestGround, forestRoadLanterns, for
 import { MARKET_CLEARING } from './marketLayout.ts'
 import { createGlowMaterial } from './materials.ts'
 import type { TimeUniform } from './materials.ts'
-import { BERRY, BULB_COLORS, GOLD, IRON, PINE, SNOW, WOOD, WOOD_DARK, col } from './palette.ts'
+import { BERRY, BULB_COLORS, GOLD, IRON, PINE, SNOW, SNOW_GROUND, WOOD, WOOD_DARK, col } from './palette.ts'
 import { addBulb, addFir, addGift, addMound, addSnowman, decoGlow, haloOf } from './props.ts'
 import type { Builders } from './props.ts'
 import { createSignTexture } from './textures.ts'
@@ -49,7 +49,8 @@ function addGround(builders: Builders, layout: StreetLayout): void {
   const roadLength = roadEnd - ROAD_START_X
   const roadMiddle = (roadEnd + ROAD_START_X) / 2
 
-  solid.quad(roadMiddle, 0, 15, roadLength + 500, 460, snow, FLAT)
+  // Boden-Schnee: Taut er (Schneekugel, Haus 22), kommt darunter Gras zum Vorschein.
+  solid.quad(roadMiddle, 0, 15, roadLength + 500, 460, col(SNOW_GROUND), FLAT)
   solid.quad(roadMiddle, 0.02, (SIDEWALK_Z + KERB_Z) / 2, roadLength, KERB_Z - SIDEWALK_Z, col('#e4e9f8'), FLAT)
   solid.quad(roadMiddle, 0.012, ROAD_CENTER_Z, roadLength, ROAD_WIDTH, road, FLAT)
   for (const z of [KERB_Z, KERB_Z + ROAD_WIDTH]) solid.box(roadMiddle, 0.04, z, roadLength, 0.1, 0.16, kerb)

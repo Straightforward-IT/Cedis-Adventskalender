@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { TOTAL_DAYS } from '../lib/calendar.ts'
 import { adventCandles } from '../lib/advent.ts'
 import { eveningMoonPhase } from '../lib/moon.ts'
-import { GATE_DAY, SKI_HOUSE_DAY, TREE_PLACE } from '../lib/places.ts'
+import { GATE_DAY, SKI_HOUSE_DAY, streetName, TREE_PLACE } from '../lib/places.ts'
 import { artworkSvg, isComplete, restoreColoring } from '../minigames/games/coloring/artwork.ts'
 import { isBuilt, restoreState as restoreGingerbread } from '../minigames/games/gingerbread/model.ts'
 import { LAMP_COLORS } from '../minigames/games/lights/model.ts'
@@ -47,6 +47,8 @@ const JUMP_DAY = 15
 const MEADOW_REINDEER_DAY = 16
 /** Schneeflocken-Schnitt: Danach kleben die selbst geschnittenen Flocken im Fenster von Haus 19. */
 const SNOWFLAKE_DAY = 19
+/** Schneekugel: Danach steht die Kugel im Fenster von Haus 22 – antippen und schütteln. */
+const SNOWGLOBE_DAY = 22
 
 const sceneModule = import('../scene/StreetScene.ts')
 
@@ -92,6 +94,7 @@ function syncScene(scene: StreetScene): () => void {
         { icing: ginger.icing, candies: ginger.candies },
       )
       scene.setSkiHalfpipe(houseStatus(state, SKI_HOUSE_DAY) === 'completed')
+      scene.setSnowGlobe(houseStatus(state, SNOWGLOBE_DAY) === 'completed' ? SNOWGLOBE_DAY : null)
       // Die drei Papierflocken aus Haus 19 kleben an dessen Fensterscheibe.
       const snowflakes = houseStatus(state, SNOWFLAKE_DAY) === 'completed'
         ? restoreSnowflakes(state.progress.games[SNOWFLAKE_DAY]).flakes
@@ -127,6 +130,10 @@ function syncScene(scene: StreetScene): () => void {
       scene.setMarketGuests(
         Array.from({ length: TOTAL_DAYS }, (_, index) => index + 1).filter((day) => houseStatus(state, day) === 'completed'),
       )
+    }
+    // Das Schild am Sockel der Schneekugel trägt den Namen der beschenkten Person.
+    if (state.calendar?.recipientName !== previous?.calendar?.recipientName || !previous) {
+      scene.setSnowGlobeLabel(streetName(state.calendar?.recipientName))
     }
     if (state.selfies !== previous?.selfies) {
       for (let day = 1; day <= TOTAL_DAYS; day++) scene.setSelfie(day, state.selfies[day] ?? null)

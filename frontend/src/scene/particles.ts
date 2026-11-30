@@ -188,3 +188,121 @@ export function createSmoke(origins: readonly THREE.Vector3[], time: TimeUniform
     },
   }
 }
+
+/** Raum um die Kamera, in dem beim Schütteln der Schneekugel der Schnee der Straße aufsteigt. */
+const LIFT_BOX = new THREE.Vector3(40, 22, 36)
+/** So hoch (m) wirbelt der Schnee um die Schneekugel herum hinauf. */
+const VORTEX_HEIGHT = 4.5
+/** So viele der aufsteigenden Flocken kreisen um die Kugel – der Rest steigt überall auf. */
+const VORTEX_SHARE = 0.4
+
+const LIFT_VERTEX = /* glsl */ `
+uniform float uTime;
+uniform vec3 uCenter;
+uniform vec3 uBox;
+uniform vec3 uGlobe;
+uniform float uLift;
+uniform float uScale;
+uniform float uMaxSize;
+attribute vec4 aSeed;
+attribute float aSize;
+varying float vAlpha;
+void main() {
+  vec3 flake;
+  float fade;
+  if (aSeed.w > 0.5) {
+    // Wirbel um die Schneekugel: vom Boden aus spiralförmig hinauf.
+    float h = fract(aSeed.y + uTime * (0.16 + aSeed.x * 0.2));
+    float radius = mix(0.25, 1.5, aSeed.x * aSeed.x) * (0.75 + 0.45 * h);
+    float angle = aSeed.z * 6.2832 + uTime * (1.8 / (0.35 + radius)) + h * 2.5;
+    flake = vec3(uGlobe.x + cos(angle) * radius, h * ${VORTEX_HEIGHT.toFixed(1)}, uGlobe.z + sin(angle) * radius);
+    fade = smoothstep(0.0, 0.1, h) * (1.0 - smoothstep(0.7, 1.0, h));
+  } else {
+    // Überall auf der Straße hebt der Schnee ab – von Wegen und Dächern hinauf in den Himmel.
+    flake = aSeed.xyz * uBox;
+    flake.y += uTime * (1.8 + aSeed.x * 2.6);
+    flake.x += sin(uTime * (0.8 + aSeed.y) + aSeed.z * 6.283) * 0.9;
+    flake.z += cos(uTime * (0.6 + aSeed.x) + aSeed.y * 6.283) * 0.7;
+    flake = mod(flake - uCenter, uBox) + uCenter - uBox * 0.5;
+    fade = smoothstep(0.0, 1.2, flake.y) * (1.0 - smoothstep(12.0, 18.0, flake.y));
+  }
+  vec4 mvPosition = modelViewMatrix * vec4(flake, 1.0);
+  float away = -mvPosition.z;
+  gl_PointSize = min(aSize * uScale / max(away, 0.1), uMaxSize);
+  vAlpha = uLift * fade * smoothstep(0.5, 1.6, away) * (1.0 - smoothstep(42.0, 58.0, away));
+  gl_Position = projectionMatrix * mvPosition;
+}
+`
+
+export interface SnowLift {
+  points: THREE.Points
+  /**
+   * `globe`: Weltposition der Schneekugel, um die der Schnee kreist. `lift`: wie kräftig er
+   * gerade aufsteigt (0 = gar nicht – dann wird auch nichts gezeichnet).
+   */
+  update(camera: THREE.Camera, pixelsPerUnit: number, pixelRatio: number, globe: THREE.Vector3, lift: number): void
+  dispose(): void
+}
+
+/**
+ * Schneekugel (Haus 22): Wer sie schüttelt, wirbelt den Schnee der ganzen Straße auf. Er steigt
+ * von Boden und Dächern in den Himmel – und kreist in einem Wirbel um die Kugel im Fenster.
+ */
+export function createSnowLift(time: TimeUniform, count = 5200): SnowLift {
+  const rnd = createRandom(2222)
+  const seeds: number[] = []
+  const sizes: number[] = []
+  const vortex = Math.round(count * VORTEX_SHARE)
+  for (let i = 0; i < count; i++) {
+    const around = i < vortex
+    seeds.push(rnd.next(), rnd.next(), rnd.next(), around ? 1 : 0)
+    sizes.push(around ? rnd.range(0.02, 0.05) : rnd.range(0.045, 0.1))
+  }
+  const geometry = new THREE.BufferGeometry()
+  // Die Lage rechnet der Shader aus – „position“ braucht three.js nur für die Anzahl.
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(count * 3), 3))
+  geometry.setAttribute('aSeed', new THREE.Float32BufferAttribute(seeds, 4))
+  geometry.setAttribute('aSize', new THREE.Float32BufferAttribute(sizes, 1))
+
+  const material = new THREE.ShaderMaterial({
+    uniforms: {
+      uTime: time,
+      uCenter: { value: new THREE.Vector3() },
+      uBox: { value: LIFT_BOX },
+      uGlobe: { value: new THREE.Vector3() },
+      uLift: { value: 0 },
+      uScale: { value: 1 },
+      uMaxSize: { value: 30 },
+      uColor: { value: new THREE.Color(0.97, 0.98, 1) },
+    },
+    vertexShader: LIFT_VERTEX,
+    fragmentShader: SOFT_DOT_FRAGMENT,
+    transparent: true,
+    depthWrite: false,
+    fog: false,
+  })
+
+  const points = new THREE.Points(geometry, material)
+  points.frustumCulled = false
+  points.renderOrder = 10
+  points.visible = false
+  const forward = new THREE.Vector3()
+
+  return {
+    points,
+    update(camera, pixelsPerUnit, pixelRatio, globe, lift) {
+      points.visible = lift > 0.002
+      if (!points.visible) return
+      camera.getWorldDirection(forward)
+      material.uniforms.uCenter.value.copy(camera.position).addScaledVector(forward, 14)
+      material.uniforms.uGlobe.value.copy(globe)
+      material.uniforms.uLift.value = lift
+      material.uniforms.uScale.value = pixelsPerUnit
+      material.uniforms.uMaxSize.value = 34 * pixelRatio
+    },
+    dispose() {
+      geometry.dispose()
+      material.dispose()
+    },
+  }
+}

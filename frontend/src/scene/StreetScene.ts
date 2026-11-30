@@ -33,6 +33,9 @@ import { createSantaWindows } from './santaWindows.ts'
 import { createFrostedWindows } from './frostedWindows.ts'
 import type { FrostedWindows } from './frostedWindows.ts'
 import { createPaperSnowflakes } from './paperSnowflakes.ts'
+import { createSnowGlobe } from './snowGlobe.ts'
+import type { StreetSnowGlobe } from './snowGlobe.ts'
+import { listenShake, requestMotion } from '../lib/shake.ts'
 import type { PaperSnowflakes } from './paperSnowflakes.ts'
 import type { SantaWindows } from './santaWindows.ts'
 import { buildHoop, GARAGE_PLAQUE } from './garage.ts'
@@ -59,11 +62,11 @@ import {
 } from './houseSpec.ts'
 import type { Plot, StreetLayout } from './houseSpec.ts'
 import { attachGestures } from './input.ts'
-import { createGlowMaterial, createSolidMaterial, STRING_LIGHTS, STRINGS_OFF, STRINGS_ON } from './materials.ts'
+import { createGlowMaterial, createSolidMaterial, SNOW_DEPTH, SNOW_REFILL, SNOW_THAW, STRING_LIGHTS, STRINGS_OFF, STRINGS_ON } from './materials.ts'
 import type { TimeUniform } from './materials.ts'
 import { SKY, col } from './palette.ts'
-import { createSmoke, createSnowfall } from './particles.ts'
-import type { Smoke, Snowfall } from './particles.ts'
+import { createSmoke, createSnowfall, createSnowLift } from './particles.ts'
+import type { Smoke, SnowLift, Snowfall } from './particles.ts'
 import { PHOTO_RADIUS, haloOf } from './props.ts'
 import { createSkiHalfpipe } from './skiHalfpipe.ts'
 import { createSky } from './sky.ts'
@@ -125,6 +128,10 @@ const GAP_NEAR = 0.25
 /** Aus dieser Höhe fallen die Geschenke von Haus 23 – und so schnell. */
 const PRESENT_DROP_HEIGHT = 14
 const PRESENT_GRAVITY = 24
+/** Nach dem Schütteln an der Schneekugel bleibt der Schnee so lange (s) in der Luft … */
+const SNOW_STIR_HOLD = 8
+/** … und braucht so lange (s), bis er wieder überall liegt – auf dem Boden wie auf den Dächern. */
+const SNOW_SETTLE = 30
 
 interface Inspectable {
   id: string
@@ -323,6 +330,13 @@ export class StreetScene {
   private readonly skyLight = new THREE.HemisphereLight('#b9c6ff', '#f6dccb', 2.4)
   private readonly moonlight = new THREE.DirectionalLight('#dfe5ff', 1.5)
   private readonly snowfall: Snowfall
+  /** Beim Schütteln der Schneekugel: Schnee, der von der Straße aufsteigt und um die Kugel wirbelt. */
+  private readonly snowLift: SnowLift
+  /** Wie kräftig der Schnee gerade aufsteigt (0 … 1) – folgt dem Schütteln. */
+  private liftLevel = 0
+  /** Nach einem Tipp auf die Kugel steigt der Schnee so lange (s) mit voller Kraft auf. */
+  private liftBurst = 0
+  private readonly globePosition = new THREE.Vector3()
   private readonly smoke: Smoke
   private readonly atlas: NumberAtlas
   private readonly marker: THREE.Sprite
@@ -422,6 +436,23 @@ export class StreetScene {
   private frosted: { windows: FrostedWindows; day: number } | null = null
   /** Nach dem Schneeflocken-Schnitt: die Papierflocken im Fenster von Haus 19. */
   private paperFlakes: { flakes: PaperSnowflakes; day: number } | null = null
+  /** Nach der Schneekugel: die Kugel im Fenster von Haus 22. */
+  private snowGlobe: { globe: StreetSnowGlobe; day: number } | null = null
+  /** Aufschrift am Sockel der Schneekugel, z. B. „Annas Weihnachtsstraße“. */
+  private globeLabel = 'Weihnachtsstraße'
+  /** Lauscht aufs Handy, solange die Schneekugel herangeholt ist. */
+  private stopGlobeShake: (() => void) | null = null
+  /**
+   * Wie viel Schnee der Straße gerade in der Luft ist (0 … 1): Schütteln an der Schneekugel
+   * wirbelt ihn auf, danach sinkt er langsam zurück auf Dächer und Wege.
+   */
+  private snowStir = 0
+  /** Wie weit der Schnee schon zurückgesunken ist (0 … 1); −1 = er ist noch in der Luft. */
+  private snowRefill = -1
+  /** So lange (s) bleibt der Schnee nach dem letzten Schütteln noch oben. */
+  private snowStirHold = 0
+  /** Schneefall laut Wetter – beim Aufwirbeln schneit es zusätzlich. */
+  private baseSnowAmount = 0
   /** Nach dem Holzhacken: Wichtel am Kamin und Flammen aus dem Schornstein. */
   private fireplace: { window: Fireplace; flames: ChimneyFlames | null; day: number } | null = null
   /** Das selbst verzierte Lebkuchenhaus im Fenster von Haus 7. */
@@ -473,6 +504,7 @@ export class StreetScene {
     this.environment = createEnvironment(this.layout, this.solidMaterial, this.time, STREET_SEED)
     this.sky = createSky(this.time)
     this.snowfall = createSnowfall(this.time)
+    this.snowLift = createSnowLift(this.time)
     this.smoke = this.createSmoke()
     this.atlas = createNumberAtlas()
     this.market = createMarket({
@@ -494,12 +526,13 @@ export class StreetScene {
       this.market.group,
       this.sky.group,
       this.snowfall.points,
+      this.snowLift.points,
       this.smoke.points,
       this.createPlaques(),
       this.marker,
       this.doorLight,
     )
-    this.disposables.push(this.environment, this.market, this.sky, this.snowfall, this.smoke)
+    this.disposables.push(this.environment, this.market, this.sky, this.snowfall, this.snowLift, this.smoke)
 
     this.panX = this.layout.plots[0].x
     this.attachInput()
@@ -864,6 +897,14 @@ export class StreetScene {
       onTap: (x, y) => {
         if (this.locked) return
         if (this.inspectOpen) {
+          // Die herangeholte Schneekugel antippen schüttelt sie – sonst geht es zurück.
+          if (this.inspecting?.id === 'snow-globe' && this.snowGlobe && this.hitsObject(x, y, this.snowGlobe.globe.group)) {
+            this.snowGlobe.globe.jolt()
+            this.stirStreetSnow(0.18)
+            this.liftBurst = 1.1
+            this.options.onInteract()
+            return
+          }
           this.stopInspecting()
           return
         }
@@ -1332,6 +1373,146 @@ export class StreetScene {
     this.santaWindows!.windows.update(this.time.value)
   }
 
+  /**
+   * Schneekugel: Nach dem Lösen steht sie im Fenster von Haus `day` – auf der Fensterbank des
+   * Erdgeschossfensters, das der Hausmitte am nächsten liegt. Mit null ist sie weg.
+   */
+  setSnowGlobe(day: number | null): void {
+    const windows = day === null ? undefined : this.facadeWindows.get(day)
+    const ground = windows?.filter((w) => w.y < GROUND_FLOOR)
+    if (!ground?.length) {
+      if (this.snowGlobe) this.snowGlobe.globe.group.visible = false
+      if (this.inspecting?.id === 'snow-globe') this.stopInspecting()
+      return
+    }
+    if (this.snowGlobe?.day !== day) {
+      if (this.snowGlobe) {
+        this.snowGlobe.globe.group.removeFromParent()
+        this.snowGlobe.globe.dispose()
+      }
+      // In der Kugel steht die ganze Straße im Kleinen.
+      const globe = createSnowGlobe(this.solidMaterial, {
+        houses: this.layout.plots.map((plot) => ({
+          x: plot.x,
+          spec: plot.spec,
+          windows: this.facadeWindows.get(plot.spec.day) ?? [],
+          doorX: this.doors.get(plot.spec.day) ?? 0,
+        })),
+        lanterns: streetLanternXs(this.layout),
+        gateX: this.layout.gateX,
+        treeX: this.layout.treeX,
+      })
+      // Vor dem Fenster soll nichts Hohes stehen (Schneemann, Tanne …) – sonst sieht man die Kugel nicht.
+      const spec = this.layout.plots.find((p) => p.spec.day === day)?.spec
+      const blocked = (x: number) => {
+        if (!spec) return false
+        const columns = Array.from({ length: spec.columns }, (_, c) => c).filter((c) => c !== spec.door.column)
+        const yard = spec.yard[columns.findIndex((c) => Math.abs(columnX(spec, c) - x) < 0.05)] ?? 'none'
+        return yard !== 'none' && yard !== 'bush'
+      }
+      const score = (w: (typeof ground)[number]) => (blocked(w.x) ? 100 : 0) + Math.abs(w.x)
+      const window = ground.reduce((best, w) => (score(w) < score(best) ? w : best))
+      // Auf dem Holz der Fensterbank, so weit vor der Scheibe, dass die Fenstersprossen dahinter bleiben.
+      globe.group.position.set(window.x, window.y - 0.03, 0.17)
+      globe.setLabel(this.globeLabel)
+      this.disposables.push(globe)
+      this.stop(day!).group.add(globe.group)
+      this.snowGlobe = { globe, day: day! }
+    }
+    this.snowGlobe!.globe.group.visible = true
+  }
+
+  /** Aufschrift für das Messingschild am Sockel der Schneekugel. */
+  setSnowGlobeLabel(text: string): void {
+    this.globeLabel = text
+    this.snowGlobe?.globe.setLabel(text)
+  }
+
+  /** Herangeholt: aufs Handy hören (iOS fragt beim ersten Mal – das Antippen ist der Anlass). */
+  private listenToGlobe(on: boolean): void {
+    this.stopGlobeShake?.()
+    this.stopGlobeShake = null
+    if (!on) return
+    let active = true
+    this.stopGlobeShake = () => {
+      active = false
+    }
+    void requestMotion().then((granted) => {
+      if (!granted || !active) return
+      const stop = listenShake((sample) => this.snowGlobe?.globe.shake(sample.x, sample.y, sample.strength))
+      this.stopGlobeShake = () => {
+        active = false
+        stop()
+      }
+    })
+  }
+
+  /** Wirbelt Schnee der Straße auf (Anteil 0 … 1). */
+  private stirStreetSnow(amount: number): void {
+    this.snowStir = Math.min(1, this.snowStir + amount)
+    this.snowStirHold = SNOW_STIR_HOLD
+    // Wer weiter schüttelt, wirbelt auch den schon gelandeten Schnee wieder auf.
+    this.snowRefill = -1
+    const eased = this.snowStir * this.snowStir * (3 - 2 * this.snowStir)
+    SNOW_THAW.value = Math.max(SNOW_THAW.value, eased * 0.9)
+    // Was liegen bleibt, wird dünn – überall gleich.
+    SNOW_DEPTH.value = Math.min(SNOW_DEPTH.value, 1 - (SNOW_THAW.value / 0.9) * 0.88)
+  }
+
+  /** Wie viel Schnee gerade noch in der Luft ist (0 … 1) – so lange schneit es kräftiger. */
+  private get airborneSnow(): number {
+    if (SNOW_THAW.value === 0) return 0
+    return this.snowRefill < 0 ? this.snowStir : this.snowStir * (1 - this.snowRefill)
+  }
+
+  /** Kugel wackeln lassen; kräftiges Schütteln hebt den Schnee von Dächern und Wegen. */
+  private updateSnowGlobe(dt: number): void {
+    const globe = this.snowGlobe?.globe
+    let lift = 0
+    if (globe?.group.visible) {
+      globe.update(dt)
+      // Ab etwa sechs m/s² geht es los, mit kräftigem Schütteln ist nach knapp einer Sekunde fast alles oben.
+      if (globe.energy > 6) this.stirStreetSnow(Math.min(1, (globe.energy - 6) / 14) * 1.2 * dt)
+      lift = Math.min(1, Math.max(0, (globe.energy - 4) / 10))
+    }
+    // Aufsteigender Schnee: setzt schnell ein und hört nach dem Schütteln sanft auf.
+    if (this.liftBurst > 0) {
+      this.liftBurst -= dt
+      lift = 1
+    }
+    // Langsam ausklingen: Wer gleich zurück auf die Straße geht, sieht den Schnee noch aufsteigen.
+    const rate = lift > this.liftLevel ? 8 : 0.7
+    this.liftLevel += (lift - this.liftLevel) * (1 - Math.exp(-rate * dt))
+    if (this.liftLevel < 0.002 && lift === 0) this.liftLevel = 0
+    if (SNOW_THAW.value === 0) return
+    if (this.snowStirHold > 0) {
+      this.snowStirHold -= dt
+      if (this.snowStirHold <= 0) this.snowRefill = 0
+    } else {
+      // Danach sinkt der Schnee zurück – wie in der Kugel, überall zugleich: Auf Boden und
+      // Dächern liegt erst feiner Puder, dann wird die Schneedecke überall gleichmäßig dicker.
+      this.snowRefill += dt / SNOW_SETTLE
+      if (this.snowRefill >= 1) {
+        this.snowRefill = -1
+        this.snowStir = 0
+        SNOW_THAW.value = 0
+        SNOW_DEPTH.value = 1
+      } else {
+        SNOW_DEPTH.value = Math.max(SNOW_DEPTH.value, 0.12 + 0.88 * this.snowRefill)
+      }
+    }
+    SNOW_REFILL.value = this.snowRefill
+    this.snowfall.setAmount(Math.max(this.baseSnowAmount, this.airborneSnow))
+  }
+
+  /** Trifft ein Tipp (Bildschirmkoordinaten) dieses Objekt? */
+  private hitsObject(clientX: number, clientY: number, object: THREE.Object3D): boolean {
+    const rect = this.canvas.getBoundingClientRect()
+    this.pointer.set(((clientX - rect.left) / rect.width) * 2 - 1, -((clientY - rect.top) / rect.height) * 2 + 1)
+    this.raycaster.setFromCamera(this.pointer, this.camera)
+    return this.raycaster.intersectObject(object, true).length > 0
+  }
+
   /** Die Fenster von Haus `day` sind vereist und zugeschneit – mit null tauen sie auf. */
   setFrostedWindows(day: number | null): void {
     const windows = day === null ? undefined : this.facadeWindows.get(day)
@@ -1767,6 +1948,20 @@ export class StreetScene {
     const ginger = this.gingerbread
     if (ginger?.mesh.visible) {
       list.push({ id: 'gingerbread', label: 'Lebkuchenhaus im Fenster', object: ginger.mesh, view: (out) => front(world(ginger.mesh, 0, 110, 0), 1.9, 38, 0.1)(out) })
+    }
+    const snowGlobe = this.snowGlobe?.globe
+    if (snowGlobe?.group.visible) {
+      list.push({
+        id: 'snow-globe',
+        label: 'Die Straße in der Schneekugel – Handy schütteln oder antippen',
+        object: snowGlobe.group,
+        focus: (on) => this.listenToGlobe(on),
+        // Nah heran: Die lange Kugel samt Sockel soll gerade so ins Bild passen.
+        view: (out) => {
+          const fitWidth = (snowGlobe.width + 0.08) / (2 * Math.tan(THREE.MathUtils.degToRad(38 / 2)) * this.camera.aspect)
+          front(world(snowGlobe.center), Math.max(1.3, fitWidth), 38, 0.05)(out)
+        },
+      })
     }
     const paperFlakes = this.paperFlakes
     if (paperFlakes?.flakes.group.visible) {
@@ -2261,7 +2456,8 @@ export class StreetScene {
 
   /** 0 = ein paar Flocken, 1 = dichtes Schneetreiben. */
   setSnowAmount(amount: number): void {
-    this.snowfall.setAmount(amount)
+    this.baseSnowAmount = amount
+    this.snowfall.setAmount(Math.max(amount, this.airborneSnow))
   }
 
   /** Hält die Darstellung an, solange die Straße nicht zu sehen ist (z. B. im Haus). */
@@ -2284,6 +2480,10 @@ export class StreetScene {
     this.running = false
     this.renderer.setAnimationLoop(null)
     for (const cleanup of this.cleanups) cleanup()
+    this.stopGlobeShake?.()
+    SNOW_THAW.value = 0
+    SNOW_REFILL.value = -1
+    SNOW_DEPTH.value = 1
     for (const stop of this.stops) {
       stop.group.traverse((object) => {
         if (object instanceof THREE.Mesh && object.geometry !== this.photoGeometry) object.geometry.dispose()
@@ -2334,6 +2534,7 @@ export class StreetScene {
     this.hoopShot?.update(dt)
     this.updateLightsReveal(dt)
     this.updatePresentDrop(dt)
+    this.updateSnowGlobe(dt)
     if (this.santaWindows?.windows.group.visible) this.santaWindows.windows.update(this.time.value)
     // Der Markt bewegt sich nur, wenn man in seiner Nähe ist.
     if (this.camera.position.x > this.layout.gateX - 60) this.market.update(dt)
@@ -2345,6 +2546,8 @@ export class StreetScene {
     this.sky.follow(this.camera, this.time.value)
     this.updateFlashLight()
     this.snowfall.update(this.camera, pixelsPerUnit, this.pixelRatio)
+    if (this.snowGlobe) this.snowGlobe.globe.center.getWorldPosition(this.globePosition)
+    this.snowLift.update(this.camera, pixelsPerUnit, this.pixelRatio, this.globePosition, this.liftLevel)
     this.smoke.update(pixelsPerUnit)
 
     this.renderer.render(this.scene, this.camera)

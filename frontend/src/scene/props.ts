@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import type { Random } from '../lib/rng.ts'
 import type { Builder, Glow } from './batch.ts'
-import { BERRY, GOLD, IRON, PINE, SNOW, WOOD, WOOD_DARK, col, shade } from './palette.ts'
+import { BERRY, GOLD, IRON, PINE, SNOW, SNOW_KEEP, WOOD, WOOD_DARK, col, shade } from './palette.ts'
 
 /** Die drei Sammler, aus denen ein Haus (oder die Umgebung) besteht. */
 export interface Builders {
@@ -123,7 +123,8 @@ export function addSnowman(
   accent: THREE.Color,
   s = 1,
 ): void {
-  const snow = col(SNOW)
+  // Schneemänner bleiben stehen, auch wenn der Schnee ringsum taut.
+  const snow = col(SNOW_KEEP)
   const coal = col(COAL)
   solid.sphere(x, 0.34 * s, z, 0.4 * s, 0.37 * s, 0.4 * s, snow)
   solid.sphere(x, 0.87 * s, z, 0.3 * s, 0.28 * s, 0.3 * s, snow)

@@ -23,7 +23,15 @@ export function shade(hex: string, amount: number): Color {
   return color
 }
 
+/**
+ * Schnee auf Dächern, Wegen und Haufen. Nach dem Schütteln der Schneekugel (Haus 22) taut
+ * genau diese Farbe weg (siehe `SNOW_THAW` in materials.ts).
+ */
 export const SNOW = '#f3f6ff'
+/** Sieht aus wie Schnee, taut aber nie: Schneemänner und der Schnee in der Schneekugel. */
+export const SNOW_KEEP = '#f4f7ff'
+/** Schnee auf dem Boden (Wiesen, Hang am Waldweg): Taut er, kommt darunter Gras zum Vorschein. */
+export const SNOW_GROUND = '#f3f6fe'
 export const SNOW_SHADOW = '#dbe3f6'
 export const ICE = '#e4f0ff'
 export const STONE = '#a59e9c'
