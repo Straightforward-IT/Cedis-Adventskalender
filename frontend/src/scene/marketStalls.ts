@@ -155,30 +155,134 @@ export function addStall(b: Builders, style: StallStyle): void {
 }
 
 /** Herz in der x-y-Ebene, das nach +z zeigt (Raute plus zwei Kreise). */
-export function addHeart(b: Builders, x: number, y: number, z: number, size: number, color: THREE.Color, depth = 0.04): void {
-  const a = size * 0.6
-  b.solid.box(x, y, z, a, a, depth, color, { z: Math.PI / 4 })
-  for (const side of [-1, 1]) b.solid.sphere(x + side * 0.212 * size, y + 0.212 * size, z, 0.3 * size, 0.3 * size, depth / 2, color)
+/** Punkt auf dem Umriss eines Herzens der Breite ≈ 1 (Mitte im Ursprung), `t` von 0 bis 2π. */
+function heartPoint(t: number, scale = 1): [number, number] {
+  const x = 16 * Math.sin(t) ** 3
+  const y = 13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t)
+  return [(x / 32) * scale, ((y + 2.5) / 32) * scale]
 }
 
-/** Lebkuchenherz mit Zuckerguss-Rand, bunten Tupfen und Schleife zum Aufhängen. */
+/** Ein Herz aus Teig: ausgestochen und an den Kanten weich gebacken (Vorderseite bei z = 0). */
+const HEART_COOKIE = (() => {
+  const shape = new THREE.Shape()
+  const steps = 48
+  for (let i = 0; i < steps; i++) {
+    const [x, y] = heartPoint((i / steps) * Math.PI * 2)
+    if (i === 0) shape.moveTo(x, y)
+    else shape.lineTo(x, y)
+  }
+  const geometry = new THREE.ExtrudeGeometry(shape, {
+    depth: 0.05,
+    bevelEnabled: true,
+    bevelThickness: 0.025,
+    bevelSize: 0.025,
+    bevelSegments: 2,
+  })
+  geometry.translate(0, 0, -0.075)
+  geometry.computeVertexNormals()
+  return geometry
+})()
+
+const DOUGH = '#8a4a24'
+const ICING = '#fff6ea'
+
+/**
+ * Lebkuchenherz wie vom Weihnachtsmarkt: dunkler Teig, ringsum ein gespritzter Zuckergussrand,
+ * in der Mitte ein weißes Schriftband mit roter „Schrift“, oben Zuckerblüten mit Blättchen.
+ */
 export function addGingerbreadHeart(b: Builders, x: number, y: number, z: number, size: number, ribbon = true): void {
   const { solid, rnd } = b
-  addHeart(b, x, y - size * 0.05, z - 0.012, size * 1.1, col('#fff3e2'), 0.03)
-  addHeart(b, x, y - size * 0.05, z, size, col('#9a5a30'), 0.05)
-  const dots = ['#e8584c', '#5fbf7f', '#f2c14e', '#fff3e2', '#6aa8e0']
-  for (let i = 0; i < 6; i++) {
-    const angle = Math.PI / 2 + ((i + 0.5) / 6) * Math.PI * 2
-    solid.sphere(x + Math.cos(angle) * size * 0.26, y + Math.sin(angle) * size * 0.2, z + 0.03, size * 0.045, size * 0.045, 0.012, col(dots[(i + rnd.int(0, 4)) % dots.length]))
+  const icing = col(ICING)
+  solid.shape(HEART_COOKIE, x, y, z, size, col(DOUGH))
+  const front = z + 0.002
+  // Gespritzter Rand: kleine Tupfen dicht an dicht, knapp innerhalb der Kante
+  const dots = 34
+  for (let i = 0; i < dots; i++) {
+    const [dx, dy] = heartPoint((i / dots) * Math.PI * 2, 0.86)
+    solid.sphere(x + dx * size, y + dy * size, front, size * 0.022, size * 0.022, 0.008, icing)
   }
-  solid.box(x, y + size * 0.02, z + 0.03, size * 0.4, size * 0.06, 0.01, col('#fff3e2'))
+  // Schriftband mit Schwänzchen und roter Schrift
+  const bandY = y - size * 0.02
+  solid.box(x, bandY, front, size * 0.5, size * 0.13, 0.008, icing)
+  for (const side of [-1, 1]) {
+    solid.box(x + side * size * 0.27, bandY - size * 0.025, front - 0.001, size * 0.09, size * 0.1, 0.008, icing, { z: side * 0.35 })
+  }
+  const script = col(['#c4463c', '#d94f6b', '#b23a48'][rnd.int(0, 2)])
+  const letters = 7
+  for (let i = 0; i < letters; i++) {
+    const lx = x - size * 0.19 + (i / (letters - 1)) * size * 0.38
+    solid.box(lx, bandY + (i % 2 ? 0.006 : -0.006) * size * 4, front + 0.005, size * 0.065, size * 0.018, 0.004, script, { z: i % 2 ? 0.7 : -0.7 })
+  }
+  // Zuckerblüten auf den beiden Bögen, unten ein Herzchen
+  const petals = ['#f29bb7', '#f2c14e', '#ffffff']
+  for (const side of [-1, 1]) {
+    const fx = x + side * size * 0.24
+    const fy = y + size * 0.2
+    const petal = col(petals[rnd.int(0, petals.length - 1)])
+    for (let i = 0; i < 5; i++) {
+      const angle = (i / 5) * Math.PI * 2 + 0.3
+      solid.sphere(fx + Math.cos(angle) * size * 0.04, fy + Math.sin(angle) * size * 0.04, front + 0.003, size * 0.03, size * 0.03, 0.008, petal)
+    }
+    solid.sphere(fx, fy, front + 0.006, size * 0.022, size * 0.022, 0.008, col('#f2c14e'))
+    for (const leaf of [-1, 1]) {
+      solid.box(fx + leaf * size * 0.075, fy - size * 0.05, front, size * 0.07, size * 0.03, 0.006, col('#5fa36f'), { z: leaf * -0.6 })
+    }
+  }
+  solid.sphere(x, y - size * 0.2, front + 0.003, size * 0.035, size * 0.03, 0.008, col('#c4463c'))
   if (ribbon) {
-    const top = y + size * 0.42
+    const top = y + size * 0.34
     const length = Math.max(0.2, roofUnderside(x) - top)
-    solid.box(x, top + length / 2, z - 0.01, 0.02, length, 0.01, col(BERRY))
+    solid.box(x, top + length / 2, z - 0.06, 0.02, length, 0.01, col(BERRY))
     solid.box(x - 0.04, top + 0.02, z + 0.01, 0.07, 0.04, 0.01, col(BERRY), { z: 0.5 })
     solid.box(x + 0.04, top + 0.02, z + 0.01, 0.07, 0.04, 0.01, col(BERRY), { z: -0.5 })
+    solid.sphere(x, top + 0.02, z + 0.015, 0.018, 0.018, 0.01, col(BERRY))
   }
+}
+
+/** Lebkuchenmännchen (Höhe ≈ `size`) mit Zuckerguss-Gesicht, -Bündchen und bunten Knöpfen. */
+function addGingerbreadMan(b: Builders, x: number, y: number, z: number, size: number, tilt = 0): void {
+  const { solid } = b
+  const dough = col('#a35a2b')
+  const icing = col(ICING)
+  const depth = 0.035
+  const front = z + depth / 2 + 0.002
+  const cos = Math.cos(tilt)
+  const sin = Math.sin(tilt)
+  /** Punkt im Männchen (Ursprung am Bauch) → Welt, leicht geneigt. */
+  const p = (u: number, v: number): [number, number] => [x + (u * cos - v * sin) * size, y + (u * sin + v * cos) * size]
+  const disc = (u: number, v: number, r: number) => {
+    const [px, py] = p(u, v)
+    solid.cylinder(px, py, z, r * size, r * size, depth, 14, dough, { x: Math.PI / 2 })
+  }
+  const limb = (u0: number, v0: number, u1: number, v1: number, r: number) => {
+    const [x0, y0] = p(u0, v0)
+    const [x1, y1] = p(u1, v1)
+    solid.box((x0 + x1) / 2, (y0 + y1) / 2, z, Math.hypot(x1 - x0, y1 - y0), 2 * r * size, depth, dough, { z: Math.atan2(y1 - y0, x1 - x0) })
+    disc(u1, v1, r)
+  }
+  const dot = (u: number, v: number, r: number, color: THREE.Color) => {
+    const [px, py] = p(u, v)
+    solid.sphere(px, py, front, r * size, r * size, 0.006, color)
+  }
+  const zigzag = (u: number, v: number, angle: number, width: number) => {
+    for (let i = 0; i < 3; i++) {
+      const offset = (i - 1) * width * 0.33
+      const [px, py] = p(u + Math.cos(angle) * offset, v + Math.sin(angle) * offset)
+      solid.box(px, py, front, width * 0.42 * size, 0.012 * size, 0.004, icing, { z: angle + tilt + (i % 2 ? 0.9 : -0.9) })
+    }
+  }
+  disc(0, 0.3, 0.12)
+  limb(0, 0.16, 0, -0.04, 0.1)
+  for (const side of [-1, 1]) {
+    limb(side * 0.05, 0.14, side * 0.22, 0.06, 0.05)
+    limb(side * 0.05, -0.04, side * 0.11, -0.25, 0.055)
+    zigzag(side * 0.2, 0.07, Math.PI / 2 - side * 0.45, 0.1)
+    zigzag(side * 0.105, -0.22, Math.PI / 2 + side * 0.25, 0.11)
+    dot(side * 0.045, 0.33, 0.016, icing)
+  }
+  for (let i = 0; i < 3; i++) dot(-0.04 + i * 0.04, 0.255 - Math.abs(i - 1) * 0.012, 0.01, icing)
+  const buttons = [col('#c4463c'), col('#5fa36f'), col('#c4463c')]
+  buttons.forEach((color, i) => dot(0, 0.12 - i * 0.065, 0.02, color))
 }
 
 const UP = new THREE.Vector3(0, 1, 0)
@@ -295,32 +399,54 @@ export function addGingerbreadGoods(b: Builders): void {
     addGingerbreadHeart(b, x, H - 0.4 - rnd.range(0, 0.08), front + 0.1, size)
   }
   addGingerbreadHeart(b, 0, E + 0.38, front - 0.01, 0.62, false)
-  // Lebkuchenstapel und Plätzchenteller auf der Theke
-  const brown = col('#a5622f')
-  const glaze = col('#fff1dc')
-  for (const [x, count] of [[-1.15, 4], [-0.55, 3], [0.95, 5]] as const) {
+
+  // Elisenlebkuchen auf der Theke: runde Stapel – mit Schokolade, mit Zuckerguss und mit Mandeln
+  const base = col('#7a4220')
+  const wafer = col('#f3e7cf')
+  const almond = col('#e9cf9f')
+  const toppings = [col('#3e2418'), col(ICING), col('#9a5a2e')]
+  for (const [x, count, kind] of [[-1.15, 4, 0], [-0.55, 3, 1], [0.95, 5, 2]] as const) {
     for (let i = 0; i < count; i++) {
-      const y = C + 0.04 + i * 0.045
-      solid.cylinder(x + rnd.range(-0.02, 0.02), y, front + 0.12, 0.13, 0.13, 0.04, 12, brown)
-      if (i === count - 1) solid.cylinder(x, y + 0.025, front + 0.12, 0.11, 0.11, 0.01, 12, glaze)
+      const y = C + 0.03 + i * 0.05
+      const cx = x + rnd.range(-0.02, 0.02)
+      const cz = front + 0.12 + rnd.range(-0.015, 0.015)
+      solid.cylinder(cx, y - 0.012, cz, 0.135, 0.135, 0.008, 16, wafer)
+      solid.cylinder(cx, y + 0.006, cz, 0.125, 0.118, 0.03, 16, base)
+      solid.cylinder(cx, y + 0.024, cz, 0.12, 0.112, 0.008, 16, toppings[kind])
+      if (i === count - 1 && kind === 2) {
+        for (let k = 0; k < 6; k++) {
+          const angle = (k / 6) * Math.PI * 2 + 0.3
+          const r = k === 0 ? 0 : 0.065
+          solid.sphere(cx + Math.cos(angle) * r, y + 0.03, cz + Math.sin(angle) * r, 0.028, 0.012, 0.016, almond)
+        }
+      }
+      if (i === count - 1 && kind === 0) {
+        for (let k = 0; k < 3; k++) solid.box(cx, y + 0.03, cz - 0.05 + k * 0.05, 0.16, 0.006, 0.01, col(ICING), { y: 0.4 })
+      }
     }
   }
-  solid.cylinder(0.42, C + 0.04, front + 0.14, 0.2, 0.16, 0.04, 16, col('#e7ecf5'))
-  for (let i = 0; i < 5; i++) {
-    const angle = (i / 5) * Math.PI * 2
-    solid.box(0.42 + Math.cos(angle) * 0.08, C + 0.08, front + 0.14 + Math.sin(angle) * 0.08, 0.08, 0.02, 0.08, i % 2 ? brown : col('#e2b46b'), { y: angle })
+  // Teller mit Dominosteinen: Schokolade außen, innen Lebkuchen, Gelee und Marzipan
+  solid.cylinder(0.42, C + 0.02, front + 0.14, 0.2, 0.17, 0.025, 20, col('#e7ecf5'))
+  solid.cylinder(0.42, C + 0.034, front + 0.14, 0.2, 0.2, 0.004, 20, col('#c9d2e4'))
+  const layers = [col('#7a4220'), col('#b0353a'), col('#f1d9a6')]
+  for (let i = 0; i < 7; i++) {
+    const angle = (i / 6) * Math.PI * 2
+    const r = i === 6 ? 0 : 0.105
+    const px = 0.42 + Math.cos(angle) * r
+    const pz = front + 0.14 + Math.sin(angle) * r
+    const turn = angle + rnd.range(-0.3, 0.3)
+    solid.box(px, C + 0.07, pz, 0.065, 0.065, 0.065, col('#3e2418'), { y: turn })
+    // Angebissen? Nein – aber an einem sieht man die Schichten.
+    if (i === 6) layers.forEach((layer, k) => solid.box(px + 0.0335, C + 0.05 + k * 0.016, pz, 0.002, 0.014, 0.058, layer))
   }
-  // Lebkuchenmännchen, an die Rückwand gelehnt
-  for (const x of [-0.9, -0.3, 0.3, 0.9]) {
-    const y = H - 0.55
-    const z = -D / 2 + 0.16
-    solid.sphere(x, y + 0.17, z, 0.07, 0.07, 0.02, brown)
-    solid.box(x, y, z, 0.13, 0.2, 0.03, brown)
-    for (const side of [-1, 1]) {
-      solid.box(x + side * 0.1, y + 0.04, z, 0.1, 0.05, 0.03, brown, { z: side * 0.5 })
-      solid.box(x + side * 0.045, y - 0.15, z, 0.05, 0.14, 0.03, brown, { z: side * 0.2 })
-    }
-    solid.box(x, y + 0.02, z + 0.02, 0.03, 0.03, 0.01, glaze)
+
+  // Lebkuchenmännchen an der Rückwand, an einer Schnur aufgereiht
+  const z = -D / 2 + 0.14
+  const lineY = H - 0.25
+  solid.box(0, lineY, z - 0.01, 2.6, 0.012, 0.012, col(BERRY))
+  for (const [x, tilt] of [[-1.0, 0.08], [-0.35, -0.06], [0.35, 0.07], [1.0, -0.05]] as const) {
+    solid.box(x, lineY - 0.06, z - 0.005, 0.01, 0.12, 0.01, col(BERRY))
+    addGingerbreadMan(b, x, H - 0.52, z, 0.56, tilt)
   }
 }
 

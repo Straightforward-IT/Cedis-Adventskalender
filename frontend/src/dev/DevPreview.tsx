@@ -171,6 +171,7 @@ function ScreenPreview() {
         <p className="dev-preview__moon" title={`Abend des ${moonDay}. Dezember ${DEFAULT_CALENDAR_YEAR}`}>
           {phaseName(moonPhase)} · {Math.round(illumination(moonPhase) * 100)} %
         </p>
+        {(screen === 'street' || screen === 'tree') && <FlyButton />}
         {screen === 'game' && <SkipButton />}
         <button type="button" onClick={() => window.location.reload()}>Zurücksetzen ↻</button>
       </nav>
@@ -192,6 +193,24 @@ function ScreenPreview() {
       <div className="dev-preview__viewport">
         <App key={attempt} initialInteriorStage={screen === 'reward' ? 'reward' : 'game'} />
       </div>
+    </>
+  )
+}
+
+/** Freiflug durch die Straße (Steuerung: siehe `FlyCamera`). Die Szene hängt in der Entwicklung an `window.__street`. */
+function FlyButton() {
+  const [flying, setFlying] = useState(false)
+  const toggle = () => {
+    const scene = (window as unknown as { __street?: { setFreeFly(on: boolean): boolean } }).__street
+    if (scene) setFlying(scene.setFreeFly(!flying))
+  }
+  return (
+    <>
+      <button type="button" className={flying ? 'dev-preview__skip' : undefined} onClick={toggle} aria-pressed={flying}
+        title="Maus ziehen: umsehen · WASD: fliegen · E/Leertaste: hoch · Q/C: runter · Shift: schneller · Mausrad: Tempo">
+        {flying ? 'Freiflug beenden ✕' : 'Freiflug ✈'}
+      </button>
+      {flying && <p className="dev-preview__moon">Ziehen: umsehen · WASD · E/Q: hoch/runter · Shift · Mausrad: Tempo</p>}
     </>
   )
 }

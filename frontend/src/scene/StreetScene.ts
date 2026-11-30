@@ -13,6 +13,7 @@ import {
   visibleWidth,
 } from './cameraRig.ts'
 import type { Entrance, StreetEnd } from './cameraRig.ts'
+import { FlyCamera } from './flyCamera.ts'
 import { createCakeConveyor } from './cakeConveyor.ts'
 import { buildBalconyCat } from './cat.ts'
 import type { CakeConveyor } from './cakeConveyor.ts'
@@ -374,6 +375,7 @@ export class StreetScene {
   }
   private entranceTarget: Entrance = this.entrance
   private escapeDrag = 0
+  private flyCamera: FlyCamera | null = null
   /** Wo auf dem Rundgang das Wischen begann – ein Wisch führt höchstens eine Bude weiter. */
   private grabWalk = 0
   private readonly pose = createPose()
@@ -952,7 +954,7 @@ export class StreetScene {
 
   /** Während der Fahrt durch die Tür reagiert die Straße nicht auf Eingaben. */
   private get locked(): boolean {
-    return this.enteringStop !== null
+    return this.enteringStop !== null || this.flyCamera !== null
   }
 
   private pick(clientX: number, clientY: number): number | null {
@@ -2461,6 +2463,25 @@ export class StreetScene {
   }
 
   /** Hält die Darstellung an, solange die Straße nicht zu sehen ist (z. B. im Haus). */
+  /** Nur für die Dev-Vorschau: frei durch die Szene fliegen (Steuerung siehe `FlyCamera`). */
+  setFreeFly(on: boolean): boolean {
+    if (on === (this.flyCamera !== null)) return on
+    if (on) {
+      this.camera.fov = 60
+      this.camera.near = 0.1
+      this.camera.updateProjectionMatrix()
+      this.flyCamera = new FlyCamera(this.canvas, this.camera)
+    } else {
+      this.flyCamera?.dispose()
+      this.flyCamera = null
+    }
+    return on
+  }
+
+  get freeFly(): boolean {
+    return this.flyCamera !== null
+  }
+
   setPaused(paused: boolean): void {
     if (this.disposed || this.running === !paused) return
     this.running = !paused
@@ -2480,6 +2501,7 @@ export class StreetScene {
     this.running = false
     this.renderer.setAnimationLoop(null)
     for (const cleanup of this.cleanups) cleanup()
+    this.flyCamera?.dispose()
     this.stopGlobeShake?.()
     SNOW_THAW.value = 0
     SNOW_REFILL.value = -1
@@ -2613,6 +2635,11 @@ export class StreetScene {
         this.pose.target.lerp(this.inspectView.target, blend)
         this.pose.fov += (this.inspectView.fov - this.pose.fov) * blend
       }
+    }
+    if (this.flyCamera) {
+      this.flyCamera.update(dt)
+      this.camera.updateProjectionMatrix()
+      return
     }
     this.camera.position.copy(this.pose.position)
     this.camera.fov = this.pose.fov

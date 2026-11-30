@@ -5,9 +5,9 @@ import type { Random } from '../lib/rng.ts'
 import { Builder } from './batch.ts'
 import { GARAGE_AFTER_DAY } from './houseSpec.ts'
 import type { StreetLayout } from './houseSpec.ts'
-import { addGarage } from './garage.ts'
+import { GARAGE, addGarage } from './garage.ts'
 import { addForestRoad, clearOfForestRoad, forestGround, forestRoadLanterns, forestRoadTrees } from './forestRoad.ts'
-import { MARKET_CLEARING } from './marketLayout.ts'
+import { FERRIS_WHEEL, MARKET_CLEARING, outward } from './marketLayout.ts'
 import { createGlowMaterial } from './materials.ts'
 import type { TimeUniform } from './materials.ts'
 import { BERRY, BULB_COLORS, GOLD, IRON, PINE, SNOW, SNOW_GROUND, WOOD, WOOD_DARK, col } from './palette.ts'
@@ -111,9 +111,10 @@ function addLanterns(builders: Builders, layout: StreetLayout): void {
   for (const x of streetLanternXs(layout)) addStreetLantern(builders, x, STREET_LANTERN_Z)
   // Rund um den Platz: zwei rahmen den Blick vom Tor auf den Baum, die übrigen stehen
   // zwischen den Buden des Weihnachtsmarkts am Rundgang.
-  for (const degrees of [20, 160, 200, 250, 290, 340]) {
+  // (Die äußeren stehen knapp außerhalb des Rundwegs; bei 330° ließen sie den Weg zum Riesenrad frei.)
+  for (const degrees of [20, 160, 200, 250, 290, 330]) {
     const angle = (degrees * Math.PI) / 180
-    const radius = degrees === 160 || degrees === 200 ? PLAZA_RADIUS - 1.6 : 13
+    const radius = degrees === 160 || degrees === 200 ? PLAZA_RADIUS - 1.6 : 13.3
     addStreetLantern(builders, layout.treeX + Math.cos(angle) * radius, TREE_Z + Math.sin(angle) * radius)
   }
 }
@@ -314,8 +315,22 @@ function createForest(
   const clearing = new Map<number, { original: THREE.Matrix4; open: THREE.Matrix4 }>()
   const belowGround = new THREE.Matrix4().makeTranslation(0, -200, 0)
   let visibleTrees = 0
+  // Grundflächen der Häuser und der Garage (x-Bereich, z-Bereich) – Tannen dürfen nicht in sie hineinragen.
+  const footprints = [
+    ...layout.plots.map(({ spec, x }) => ({ x0: x - spec.width / 2 - 0.3, x1: x + spec.width / 2 + 0.3, z0: -spec.depth - 0.4, z1: 1.2 })),
+    { x0: layout.garage.x - GARAGE.width / 2 - 0.2, x1: layout.garage.x + GARAGE.width / 2 + 0.2, z0: GARAGE.back - 0.2, z1: 0.6 },
+  ]
   trees.forEach((tree) => {
     const girth = tree.height * rnd.range(0.85, 1.15)
+    // Die Krone (Radius ≈ 0,3 · Breite) reicht nicht in Häuser: überlappt sie eines, rückt die Tanne dahinter.
+    const crown = girth * 0.3 + 0.1
+    for (let pass = 0; pass < 3; pass++) {
+      for (const f of footprints) {
+        if (tree.x > f.x0 - crown && tree.x < f.x1 + crown && tree.z > f.z0 - crown && tree.z < f.z1 + crown) {
+          tree.z = Math.min(tree.z, f.z0 - crown)
+        }
+      }
+    }
     rotation.setFromAxisAngle(up, rnd.range(0, Math.PI * 2))
     // Am Anfang der Straße steigt der Waldboden an – die Tannen stehen auf dem Hang.
     const ground = forestGround(tree.x, tree.z)
@@ -325,6 +340,14 @@ function createForest(
     if (Math.abs(tree.x - layout.gateX) < 2 && tree.z > 0 && tree.z < ROAD_CENTER_Z - 1) return
     // Auf der Lichtung rund um den großen Baum steht der Weihnachtsmarkt.
     if (Math.hypot(tree.x - layout.treeX, tree.z - TREE_Z) < MARKET_CLEARING) return
+    // Das Riesenrad steht auf einer eigenen Lichtung.
+    const wheel = outward(FERRIS_WHEEL.angle)
+    if (
+      Math.hypot(
+        tree.x - (layout.treeX + wheel.x * FERRIS_WHEEL.radius),
+        tree.z - (TREE_Z + wheel.z * FERRIS_WHEEL.radius),
+      ) < FERRIS_WHEEL.clearing
+    ) return
     // Auf der Waldstraße wächst nichts.
     if (!clearOfForestRoad(tree.x, tree.z, tree.height)) return
     forest.setMatrixAt(visibleTrees, matrix)

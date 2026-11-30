@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { TOTAL_DAYS } from '../lib/calendar.ts'
 import { adventCandles } from '../lib/advent.ts'
+import { isDevPreview } from '../lib/devPreview.ts'
 import { eveningMoonPhase } from '../lib/moon.ts'
 import { GATE_DAY, SKI_HOUSE_DAY, streetName, TREE_PLACE } from '../lib/places.ts'
 import { artworkSvg, isComplete, restoreColoring } from '../minigames/games/coloring/artwork.ts'
@@ -191,7 +192,7 @@ export function StreetCanvas() {
         if (place === TREE_PLACE) scene.goToTree()
         if (insideDay !== null) scene.setPaused(true)
         // Nur in der Entwicklung: Zugriff auf Szene und Zustand aus der Browser-Konsole.
-        if (import.meta.env.DEV) Object.assign(window, { __street: scene, __store: useStore })
+        if (import.meta.env.DEV || isDevPreview()) Object.assign(window, { __street: scene, __store: useStore })
 
         shutDown = () => {
           unsubscribe()

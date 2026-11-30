@@ -1,20 +1,39 @@
 /**
- * Der Weihnachtsmarkt rund um den großen Baum (hinter dem Tor). Man geht im Kreis um den
- * Baum herum, der Blick bleibt dabei immer auf ihn gerichtet: Jede Station zeigt vorn eine
- * Bude oder ein Fahrgeschäft – und dahinter ragt leuchtend der Baum auf.
+ * Der Weihnachtsmarkt rund um den großen Baum (hinter dem Tor). Ein Rundweg aus Hackschnitzeln
+ * führt um den Baum, außen an ihm stehen die Buden und Fahrgeschäfte mit der Vorderseite zum Weg.
+ * Am Ankunftsort schaut man auf den Baum, unterwegs dreht sich der Blick zu den Buden hinaus.
  *
- * Winkel zählen ab dem Ankunftsort am Tor (0) in Laufrichtung, zuerst zur Parkseite (+z).
- * Der Ort zum Winkel `a` liegt vom Baum aus in Richtung (−cos a, sin a) in der x-z-Ebene.
+ * Winkel zählen ab dem Ankunftsort am Tor (0), zuerst zur Parkseite (+z). Der Ort zum Winkel
+ * `a` liegt vom Baum aus in Richtung (−cos a, sin a) in der x-z-Ebene. Gelaufen wird andersherum
+ * (zu kleiner werdenden Winkeln): Weil man unterwegs hinaus zu den Buden schaut, zieht die Straße
+ * beim Wischen dann wie gewohnt in Wischrichtung vorbei.
  */
 
 /** So weit vom Baum entfernt verläuft der Rundgang. */
-export const MARKET_WALK_RADIUS = 15.5
+export const MARKET_WALK_RADIUS = 11.5
 /** Länge eines ganzen Rundgangs in Metern. */
 export const MARKET_LOOP = 2 * Math.PI * MARKET_WALK_RADIUS
 /** Bis zu diesem Abstand vom Baum ist der Wald für den Markt gerodet. */
 export const MARKET_CLEARING = 20.5
 
 const degrees = (value: number) => (value * Math.PI) / 180
+
+/** Der Rundweg aus Hackschnitzeln: so breit (halb) liegt er um den Rundgang herum. */
+export const MARKET_PATH_HALF_WIDTH = 1.2
+/**
+ * Das Riesenrad steht außerhalb des Rundwegs in einer eigenen Lichtung, die ein Stichweg mit dem
+ * Rundweg verbindet. Winkel und Abstand gelten für das Rad selbst; der Platz davor ist ein Kreis,
+ * der ein Stück zum Baum hin verschoben liegt (dort stehen die Wartenden).
+ */
+export const FERRIS_WHEEL = {
+  angle: degrees(200),
+  radius: 27,
+  plazaRadius: 6.4,
+  plazaShift: 1.5,
+  /** Bis zu diesem Abstand vom Rad ist der Wald gerodet. */
+  clearing: 10.2,
+  pathHalfWidth: 1.45,
+}
 
 export interface MarketStation {
   angle: number
@@ -35,7 +54,12 @@ export const MARKET_STATIONS: readonly MarketStation[] = [
 
 /** Winkel auf dem Rundgang nach `walk` Metern. */
 export function marketAngle(walk: number): number {
-  return walk / MARKET_WALK_RADIUS
+  return -walk / MARKET_WALK_RADIUS
+}
+
+/** Laufstrecke vom Ankunftsort bis zu diesem Winkel (in Laufrichtung, 0 … eine Runde). */
+function walkTo(angle: number): number {
+  return angle === 0 ? 0 : (2 * Math.PI - angle) * MARKET_WALK_RADIUS
 }
 
 /** Richtung vom Baum zum Ort mit diesem Winkel – dorthin zeigen auch die Fronten der Buden. */
@@ -49,7 +73,9 @@ export function facingOutward(angle: number): number {
 }
 
 /** Die Laufstrecke (in Metern) jeder Station – samt dem Ankunftsort nach einer ganzen Runde. */
-const STATION_WALKS = [...MARKET_STATIONS.map((station) => station.angle * MARKET_WALK_RADIUS), MARKET_LOOP]
+const STATION_WALKS = [...MARKET_STATIONS.map((station) => walkTo(station.angle)).sort((a, b) => a - b), MARKET_LOOP]
+/** Name je Laufstrecke einer Station. */
+const LABELS = new Map(MARKET_STATIONS.map((station) => [walkTo(station.angle), station.label]))
 
 /** Die Station, die einer Laufstrecke am nächsten liegt (als Laufstrecke; der Ankunftsort ist 0 oder eine ganze Runde). */
 export function nearestStationWalk(walk: number): number {
@@ -71,6 +97,5 @@ export function adjacentStationWalk(walk: number, step: 1 | -1): number {
 export function stationLabel(walk: number): string | null {
   const nearest = nearestStationWalk(walk)
   if (Math.abs(nearest - walk) > 2.2) return null
-  const index = STATION_WALKS.indexOf(nearest)
-  return MARKET_STATIONS[index % MARKET_STATIONS.length].label
+  return LABELS.get(nearest === MARKET_LOOP ? 0 : nearest) ?? null
 }

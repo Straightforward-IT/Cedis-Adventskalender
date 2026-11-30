@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { createRandom, hashSeed } from '../lib/rng.ts'
 import { Builder } from './batch.ts'
+import { roofSnowGeometry } from './roofSnow.ts'
 import { BERRY, BULB_COLORS, GOLD, PINE, SNOW, WOOD, WOOD_DARK, col } from './palette.ts'
 import { addBulb, addFir, addGift } from './props.ts'
 import type { Builders } from './props.ts'
@@ -67,16 +68,27 @@ function addBuilding({ solid }: Builders): void {
   for (const z of [front + 0.001, back - 0.001]) {
     solid.polygon([[-width / 2, wallHeight], [width / 2, wallHeight], [0, ridge]], z, wall, { flip: z < front })
   }
+  // Dachhaut aus zwei Platten, darüber die Schneedecke aus einem Guss (rund über den First,
+  // kein Spalt) – wie bei den Häusern.
   const run = width / 2 + 0.25
-  const rise = ridge - wallHeight
-  const slope = Math.atan2(rise, run)
-  const length = Math.hypot(run, rise)
-  for (const side of [-1, 1]) {
-    const cx = (side * run) / 2
-    const cy = wallHeight + rise / 2 - 0.02
-    solid.box(cx, cy, midZ, length, 0.08, depth + 0.5, col(ROOF), { z: -side * slope })
-    solid.box(cx, cy + 0.08, midZ, length - 0.05, 0.08, depth + 0.45, snow, { z: -side * slope })
+  const skin = 0.08
+  const eave = wallHeight - 0.06
+  const profile: [number, number][] = [[-run, eave], [0, ridge - 0.06], [run, eave]]
+  const zFront = midZ + (depth + 0.5) / 2
+  const zBack = midZ - (depth + 0.5) / 2
+  solid.slab(profile[0], profile[1], skin, zFront, zBack, col(ROOF))
+  solid.slab(profile[1], profile[2], skin, zFront, zBack, col(ROOF))
+  // Am First klafft zwischen den Platten ein Keil – vorn und hinten zu.
+  const lift = (from: readonly [number, number], to: readonly [number, number]): [number, number] => {
+    const l = Math.hypot(to[0] - from[0], to[1] - from[1])
+    return [profile[1][0] - ((to[1] - from[1]) / l) * skin, profile[1][1] + ((to[0] - from[0]) / l) * skin]
   }
+  const wedge: [number, number][] = [profile[1], lift(profile[1], profile[2]), lift(profile[0], profile[1])]
+  solid.polygon(wedge, zFront, col(ROOF))
+  solid.polygon(wedge, zBack, col(ROOF), { flip: true })
+  const cover = roofSnowGeometry(profile, skin, 0.08, zFront - 0.025, zBack + 0.025)
+  solid.shape(cover, 0, 0, 0, 1, snow)
+  cover.dispose()
 
   // Sektionaltor, ein Stück hochgeschoben: Unten bleibt ein Spalt, durch den man hineinlugt.
   const door = col(DOOR)

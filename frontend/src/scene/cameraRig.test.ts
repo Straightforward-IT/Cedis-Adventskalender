@@ -8,6 +8,7 @@ import {
   frontDistance,
   gateDistance,
   gateStopX,
+  MARKET_VIEW_RADIUS,
   maxPanX,
   minPanX,
   visibleWidth,
@@ -222,20 +223,38 @@ describe('Rundgang über den Weihnachtsmarkt', () => {
 
   it('geht im Kreis um den Baum, ohne ihm oder dem Tor zu nahe zu kommen', () => {
     for (let i = 0; i <= 72; i++) {
-      const { position, target } = atTree((i / 72) * Math.PI * 2)
+      const { position } = atTree((i / 72) * Math.PI * 2)
       const fromTree = Math.hypot(position.x - END.treeX, position.z - TREE_Z)
-      expect(fromTree).toBeGreaterThan(11)
+      expect(fromTree).toBeGreaterThan(MARKET_VIEW_RADIUS - 0.01)
       expect(fromTree).toBeLessThan(MARKET_WALK_RADIUS + 0.01)
       expect(position.x).toBeGreaterThan(END.gateX + 0.5)
-      expect(target.x).toBeCloseTo(END.treeX)
-      expect(target.z).toBeCloseTo(TREE_Z)
     }
   })
 
-  it('steht an den Stationen auf dem Rundgang und schaut auf den Baum', () => {
-    const { position } = atTree(Math.PI / 2)
+  it('schaut am Ankunftsort auf den Baum', () => {
+    const { target } = atTree(0)
+    expect(target.x).toBeCloseTo(END.treeX)
+    expect(target.z).toBeCloseTo(TREE_Z)
+  })
+
+  it('steht an den Stationen innen am Rundweg und schaut hinaus zu den Buden', () => {
+    const { position, target } = atTree(Math.PI / 2)
     expect(position.x).toBeCloseTo(END.treeX)
-    expect(position.z).toBeCloseTo(TREE_Z + MARKET_WALK_RADIUS)
+    expect(position.z).toBeCloseTo(TREE_Z + MARKET_VIEW_RADIUS)
+    expect(target.x).toBeCloseTo(END.treeX)
+    expect(target.z).toBeGreaterThan(TREE_Z + MARKET_WALK_RADIUS)
+  })
+
+  it('dreht sich unterwegs ohne Sprung vom Baum zu den Buden', () => {
+    let previous = atTree(0)
+    for (let i = 1; i <= 90; i++) {
+      // Gelaufen wird zu kleiner werdenden Winkeln (siehe `marketAngle`).
+      const next = atTree(-(i / 90) * Math.PI)
+      const before = previous.target.clone().sub(previous.position).setY(0).normalize()
+      const after = next.target.clone().sub(next.position).setY(0).normalize()
+      expect(before.angleTo(after)).toBeLessThan(0.25)
+      previous = next
+    }
   })
 
   it('kommt nach einer ganzen Runde wieder am Ankunftsort an', () => {

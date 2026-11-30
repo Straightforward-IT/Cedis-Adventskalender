@@ -1,5 +1,4 @@
 import * as THREE from 'three'
-import { MARKET_WALK_RADIUS } from './marketLayout.ts'
 import { ROAD_CENTER_Z, STREET_LANTERN_Z, TREE_Z } from './world.ts'
 
 const { clamp, lerp, smoothstep, degToRad } = THREE.MathUtils
@@ -24,9 +23,15 @@ const TREE_VIEW_DISTANCE = 11.5
 
 const TAN_HALF_FOV = Math.tan(degToRad(FRONT_FOV / 2))
 
-/** Auf dem Rundgang über den Weihnachtsmarkt: Augenhöhe und die Höhe, auf die man am Baum schaut. */
-const MARKET_EYE = 2.5
-const MARKET_LOOK_Y = 3.6
+/**
+ * Auf dem Rundgang über den Weihnachtsmarkt geht die Kamera innen am Rundweg entlang und schaut
+ * hinaus zu den Buden: so weit vom Baum entfernt, in dieser Augenhöhe, auf diesen Punkt der Buden.
+ */
+export const MARKET_VIEW_RADIUS = 7.4
+const MARKET_EYE = 2.2
+const MARKET_LOOK_Y = 1.9
+const MARKET_LOOK_RADIUS = 14.8
+const MARKET_FOV = 54
 /** Nach so viel Drehung (Bogenmaß) ist die Kamera vom Ankunftsort auf den Rundgang hinausgerückt. */
 const MARKET_EASE = 0.75
 const TAU = Math.PI * 2
@@ -208,20 +213,29 @@ function alongPose(x: number, direction: number, aspect: number, end: StreetEnd,
 }
 
 /**
- * Auf dem Weihnachtsmarkt: im Kreis um den Baum gehen, den Blick immer auf ihn gerichtet. Vom
- * Ankunftsort aus rückt die Kamera dabei etwas nach außen und tiefer – so steht vorn jeweils eine
- * Bude im Bild und der Baum ragt dahinter auf. `out` enthält den Blick vom Ankunftsort.
+ * Auf dem Weihnachtsmarkt: Am Ankunftsort schaut die Kamera auf den Baum. Geht man los, rückt
+ * sie nach innen und dreht sich – über die Laufrichtung – hinaus zu den Buden, die außen am
+ * Rundweg stehen. `out` enthält den Blick vom Ankunftsort.
  */
 function marketPose(angle: number, end: StreetEnd, out: Pose): void {
   const wrapped = ((angle % TAU) + TAU) % TAU
   const away = smoothstep(Math.min(wrapped, TAU - wrapped), 0, MARKET_EASE)
-  const radius = lerp(TREE_VIEW_DISTANCE, MARKET_WALK_RADIUS, away)
-  out.position.set(
-    end.treeX - Math.cos(angle) * radius,
-    lerp(out.position.y, MARKET_EYE, away),
-    TREE_Z + Math.sin(angle) * radius,
-  )
-  out.target.set(end.treeX, lerp(out.target.y, MARKET_LOOK_Y, away), TREE_Z)
+  const radius = lerp(TREE_VIEW_DISTANCE, MARKET_VIEW_RADIUS, away)
+  const outX = -Math.cos(angle)
+  const outZ = Math.sin(angle)
+  const x = end.treeX + outX * radius
+  const z = TREE_Z + outZ * radius
+  out.position.set(x, lerp(out.position.y, MARKET_EYE, away), z)
+  // Blickrichtung: vom Baum (nach innen) um bis zu 180° gedreht – auf halbem Weg in Laufrichtung
+  // (gelaufen wird zu kleiner werdenden Winkeln, siehe `marketAngle`).
+  const turn = -away * Math.PI
+  const inX = -outX
+  const inZ = -outZ
+  const lookX = inX * Math.cos(turn) - inZ * Math.sin(turn)
+  const lookZ = inX * Math.sin(turn) + inZ * Math.cos(turn)
+  const distance = lerp(radius, MARKET_LOOK_RADIUS - MARKET_VIEW_RADIUS, away)
+  out.target.set(x + lookX * distance, lerp(out.target.y, MARKET_LOOK_Y, away), z + lookZ * distance)
+  out.fov = lerp(out.fov, MARKET_FOV, away)
 }
 
 const right = new THREE.Vector3()
