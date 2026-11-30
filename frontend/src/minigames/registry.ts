@@ -90,6 +90,11 @@ const games: Partial<Record<number, MinigameDefinition>> = {
     layout: 'wide',
     load: () => import('./games/snowflake/SnowflakeGame.tsx'),
   },
+  21: {
+    title: 'Nussknacker-Wache',
+    layout: 'wide',
+    load: () => import('./games/nutcracker/NutcrackerGame.tsx'),
+  },
   22: {
     title: 'Schneekugel',
     load: () => import('./games/snowglobe/SnowglobeGame.tsx'),

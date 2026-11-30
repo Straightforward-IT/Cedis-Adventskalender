@@ -129,7 +129,14 @@ export interface MeadowHerd {
   dispose(): void
 }
 
-export function createMeadowHerd(solidMaterial: THREE.Material, time: TimeUniform, area: MeadowArea, count = 6): MeadowHerd {
+export function createMeadowHerd(
+  solidMaterial: THREE.Material,
+  time: TimeUniform,
+  area: MeadowArea,
+  count = 6,
+  options: { rudolph?: boolean } = {},
+): MeadowHerd {
+  const withRudolph = options.rudolph ?? true
   const group = new THREE.Group()
   const body = buildBody()
   const leg = buildLeg()
@@ -154,13 +161,13 @@ export function createMeadowHerd(solidMaterial: THREE.Material, time: TimeUnifor
     })
     const head = new THREE.Group()
     head.position.copy(NECK)
-    const geometry = i === 0 ? rudolphHead : plainHead
+    const geometry = i === 0 && withRudolph ? rudolphHead : plainHead
     head.add(new THREE.Mesh(geometry.solid, solidMaterial))
     if (geometry.halo) head.add(new THREE.Mesh(geometry.halo, haloMaterial))
     root.add(head)
     root.add(new THREE.Mesh(hitGeometry, hitMaterial))
     // Rudolph ist ein bisschen kleiner als die anderen.
-    root.scale.setScalar(i === 0 ? 0.92 : 1 + Math.random() * 0.1)
+    root.scale.setScalar(i === 0 && withRudolph ? 0.92 : 0.95 + Math.random() * 0.15)
     const start = randomSpot(new THREE.Vector2())
     root.position.set(start.x, 0, start.y)
     const heading = Math.random() * Math.PI * 2

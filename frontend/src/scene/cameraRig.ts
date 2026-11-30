@@ -27,14 +27,13 @@ const TAN_HALF_FOV = Math.tan(degToRad(FRONT_FOV / 2))
  * Auf dem Rundgang über den Weihnachtsmarkt geht die Kamera innen am Rundweg entlang und schaut
  * hinaus zu den Buden: so weit vom Baum entfernt, in dieser Augenhöhe, auf diesen Punkt der Buden.
  */
-export const MARKET_VIEW_RADIUS = 7.4
+export const MARKET_VIEW_RADIUS = 6.0
+/** Im Baum-Blick steht man am äußeren Rand des Rundwegs – so passt mehr vom Baum ins Bild. */
+export const MARKET_TREE_RADIUS = 12.9
 const MARKET_EYE = 2.2
 const MARKET_LOOK_Y = 1.9
 const MARKET_LOOK_RADIUS = 14.8
 const MARKET_FOV = 54
-/** Nach so viel Drehung (Bogenmaß) ist die Kamera vom Ankunftsort auf den Rundgang hinausgerückt. */
-const MARKET_EASE = 0.75
-const TAU = Math.PI * 2
 
 export interface Pose {
   position: THREE.Vector3
@@ -84,6 +83,8 @@ export interface RigInput {
    * 0 = Ankunftsort vor dem Baum. Nur wirksam, wenn die Kamera beim Baum steht.
    */
   orbit?: number
+  /** Auf dem Rundgang: 0 = Blick hinaus zu den Buden, 1 = Blick zurück auf den Baum. */
+  marketTree?: number
 }
 
 export function createPose(): Pose {
@@ -213,14 +214,18 @@ function alongPose(x: number, direction: number, aspect: number, end: StreetEnd,
 }
 
 /**
- * Auf dem Weihnachtsmarkt: Am Ankunftsort schaut die Kamera auf den Baum. Geht man los, rückt
- * sie nach innen und dreht sich – über die Laufrichtung – hinaus zu den Buden, die außen am
- * Rundweg stehen. `out` enthält den Blick vom Ankunftsort.
+ * Auf dem Weihnachtsmarkt, an der Stelle `angle` des Rundgangs. `tree` = 1: auf dem Rundweg
+ * stehen und zum Baum schauen; 0: innen am Weg stehen und hinaus zu den Buden schauen (am
+ * Ankunftsort sieht man dann das Tor). Den Blick wählt man selbst – nicht der Ort.
+ * Die Drehung dazwischen führt über die Laufrichtung. `out` enthält den Blick vom Ankunftsort.
  */
-function marketPose(angle: number, end: StreetEnd, out: Pose): void {
-  const wrapped = ((angle % TAU) + TAU) % TAU
-  const away = smoothstep(Math.min(wrapped, TAU - wrapped), 0, MARKET_EASE)
-  const radius = lerp(TREE_VIEW_DISTANCE, MARKET_VIEW_RADIUS, away)
+function marketPose(angle: number, end: StreetEnd, out: Pose, tree: number): void {
+  const away = 1 - tree
+  // Am Ankunftsort bleibt der Baum-Blick genau dort, wo man von der Straße ankommt; sonst rückt
+  // er an den äußeren Rand des Weges.
+  const fromArrival = Math.abs(Math.atan2(Math.sin(angle), Math.cos(angle)))
+  const treeRadius = lerp(TREE_VIEW_DISTANCE, MARKET_TREE_RADIUS, smoothstep(fromArrival, 0, 0.5))
+  const radius = lerp(treeRadius, MARKET_VIEW_RADIUS, away)
   const outX = -Math.cos(angle)
   const outZ = Math.sin(angle)
   const x = end.treeX + outX * radius
@@ -314,7 +319,7 @@ export function computePose(input: RigInput, out: Pose): Pose {
   const ahead = input.turn > 0 ? ending + turned - ending * turned : ending
   if (ahead > 0) {
     alongPose(x, 1, aspect, end, scratch)
-    if (input.orbit) marketPose(input.orbit, end, scratch)
+    if (input.marketTree !== undefined && (input.orbit || input.marketTree < 1)) marketPose(input.orbit ?? 0, end, scratch, input.marketTree)
     swing(out, scratch, ahead)
   }
   if (input.turn < 0) {
@@ -330,4 +335,124 @@ export function computePose(input: RigInput, out: Pose): Pose {
     blend(out, scratch, input.enter)
   }
   return out
+}
+
+/** Blick von schräg oben über die Straße – von der Wiese gegenüber aus, wie aus einer Drohne. */
+export interface AerialShot {
+  /** Haus, um das sich der Blick dreht. */
+  day: number
+  /** Blick die Straße entlang: −1 = zu ihrem Anfang, 1 = zum Tor und Baum. */
+  toward: -1 | 1
+  /** Höhe der Kamera (m). Standard 10. */
+  height?: number
+  /** Abstand von den Fassaden quer über die Straße (m). Standard 17. */
+  across?: number
+  /** So weit liegt der Blickpunkt die Straße entlang vor dem Haus (m). Standard 14. */
+  reach?: number
+  /** Höhe des Blickpunkts (m) – höher zeigt mehr Himmel. Standard 1,5. */
+  aim?: number
+}
+
+/**
+ * Pose für einen Luftblick. `houseX` ist die Mitte des Hauses, `sway` ein langsam laufender
+ * Wert (Sekunden), der die Kamera sachte schweben lässt.
+ */
+export function aerialPose(shot: AerialShot, houseX: number, aspect: number, sway: number, out: Pose): void {
+  const { toward, height = 10, across = 17, reach = 14, aim = 1.5 } = shot
+  const drift = Math.sin(sway * 0.17) * 1.4
+  out.position.set(houseX - toward * 6 + drift, height + Math.sin(sway * 0.11) * 0.4, across)
+  // Etwas vor die Fassaden zielen: Die Häuserzeile rückt so ins obere Bilddrittel, über die Karte.
+  out.target.set(houseX + toward * reach + drift * 0.6, aim, 2.5)
+  // Im Hochformat weiter aufziehen, damit trotzdem ein gutes Stück Straße ins Bild passt.
+  out.fov = lerp(64, 44, landscapeness(aspect))
+  clearCard(out, aspect)
+}
+
+/** So weit senkt sich der Blick im Hochformat – dort liegt die Karte des Einrichtens unten im Bild. */
+const CARD_TILT = degToRad(13)
+
+/**
+ * Im Hochformat nimmt die Karte die untere Bildhälfte ein: Der Blick senkt sich ein wenig,
+ * damit das Wichtige (Schild, Häuser) nach oben rückt, statt hinter der Karte zu verschwinden.
+ */
+function clearCard(out: Pose, aspect: number): void {
+  const tilt = CARD_TILT * (1 - landscapeness(aspect))
+  if (tilt <= 0) return
+  const distance = out.position.distanceTo(out.target)
+  out.target.y -= distance * Math.tan(tilt)
+}
+
+/** Feste Plätze für besondere Blicke (z. B. beim Einrichten). */
+export type CameraSpot =
+  /** Zwischen den Tannen am Anfang, über der Waldstraße – der Blick die ganze Straße hinunter. */
+  | 'forest'
+  /** Neben dem Straßenschild, mit dem Rücken zu den Häusern – der Blick zurück in den Wald. */
+  | 'sign'
+  /** Vor dem Tor, ein Stück erhöht – der Blick zurück die ganze Straße entlang. */
+  | 'end'
+
+export interface SpotShot {
+  spot: CameraSpot
+}
+
+/** Ein Blick abseits der Straßenansicht: von schräg oben oder von einem festen Platz aus. */
+export type OverviewShot = AerialShot | SpotShot
+
+/** Was die Plätze von der Straße wissen müssen. */
+export interface SpotAnchors {
+  signX: number
+  gateX: number
+}
+
+export function spotPose(spot: CameraSpot, anchors: SpotAnchors, aspect: number, sway: number, out: Pose): void {
+  const wide = landscapeness(aspect)
+  const drift = Math.sin(sway * 0.17)
+  switch (spot) {
+    case 'forest':
+      out.position.set(-30 + drift * 0.8, 6.5 + Math.sin(sway * 0.11) * 0.3, 4.4)
+      out.target.set(14, 2, 2.6)
+      out.fov = lerp(66, 48, wide)
+      clearCard(out, aspect)
+      return
+    case 'sign':
+      // Schräg aufs Schild – es steht etwa in der Bildmitte, links dahinter windet sich die Straße in den Wald.
+      out.position.set(anchors.signX + 7 + drift * 0.25, 2.3, 6.5)
+      out.target.set(anchors.signX - 5, 2.2, -4)
+      out.fov = lerp(68, 50, wide)
+      clearCard(out, aspect)
+      return
+    case 'end':
+      out.position.set(anchors.gateX - 7 + drift * 0.6, 6.5, ROAD_CENTER_Z + 2.5)
+      // Etwas zu den Häusern hin gedreht, damit die Häuserzeile Richtung Bildmitte rückt.
+      out.target.set(anchors.gateX - 50, 1.5, -6)
+      out.fov = lerp(64, 46, wide)
+      clearCard(out, aspect)
+      return
+  }
+}
+
+const blendFrom = new THREE.Vector3()
+const blendTo = new THREE.Vector3()
+const blendPosition = new THREE.Vector3()
+
+/**
+ * Überblendet zwei Posen so, dass sich der Blick dreht, statt den Blickpunkt quer durchs Bild zu
+ * ziehen: Schauen beide in fast entgegengesetzte Richtungen (Blick zurück → Blick zum Tor),
+ * schwenkt die Kamera ruhig herum, statt mittendrin herumzureißen. `out` darf `a` sein.
+ */
+export function blendPoses(a: Pose, b: Pose, t: number, out: Pose): void {
+  blendFrom.subVectors(a.target, a.position)
+  blendTo.subVectors(b.target, b.position)
+  const reach = lerp(blendFrom.length(), blendTo.length(), t)
+  const yawA = Math.atan2(blendFrom.x, blendFrom.z)
+  const yawB = Math.atan2(blendTo.x, blendTo.z)
+  // Kürzester Weg um die Hochachse.
+  const turn = Math.atan2(Math.sin(yawB - yawA), Math.cos(yawB - yawA))
+  const yaw = yawA + turn * t
+  const pitch = lerp(Math.asin(clamp(blendFrom.y / (blendFrom.length() || 1), -1, 1)), Math.asin(clamp(blendTo.y / (blendTo.length() || 1), -1, 1)), t)
+  // Über einen Zwischenwert, damit `out` auch `a` sein darf.
+  blendPosition.copy(a.position).lerp(b.position, t)
+  out.position.copy(blendPosition)
+  out.target.set(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch)).multiplyScalar(reach).add(out.position)
+  out.fov = lerp(a.fov, b.fov, t)
 }

@@ -9,7 +9,7 @@ import { isBuilt, restoreState as restoreGingerbread } from '../minigames/games/
 import { LAMP_COLORS } from '../minigames/games/lights/model.ts'
 import { restoreState as restoreSnowflakes, windowSvg } from '../minigames/games/snowflake/model.ts'
 import type { StreetScene } from '../scene/StreetScene.ts'
-import { attachScene, closeHouse, dismissHint, hitSquirrel, selectHouse } from '../state/flow.ts'
+import { arrived, attachScene, closeHouse, dismissHint, hitSquirrel, selectHouse } from '../state/flow.ts'
 import { highlightedDay, houseStatus, useStore } from '../state/store.ts'
 import type { AppState } from '../state/store.ts'
 
@@ -146,16 +146,53 @@ function syncScene(scene: StreetScene): () => void {
       scene.setAdventCandles(adventCandles(state.moonDate ?? state.today))
     }
     if (state.snow !== previous?.snow) scene.setSnowAmount((state.snow?.probability ?? 0) / 100)
+    // Wem die Straße gehört, steht auch auf dem Schild am Anfang: „Mias“ über „Weihnachtsstraße“.
+    const owner = (state.signName ?? state.calendar?.recipientName ?? '').trim()
+    const previousOwner = previous ? (previous.signName ?? previous.calendar?.recipientName ?? '').trim() : null
+    if (owner !== previousOwner) scene.setSignOwner(owner ? `${owner}s` : null)
   }
   apply(useStore.getState(), null)
   return useStore.subscribe(apply)
 }
+
+/** Ladetexte, die während des Aufbaus der Straße nacheinander erscheinen. */
+const LOADING_TEXTS = [
+  'Die Straße wird geschmückt …',
+  'Die Eichhörnchen werden gefüttert …',
+  'Die Lichter werden angeknipst …',
+  'Die Rentiere werden gestreichelt …',
+  'Die Geschenke werden verpackt …',
+  'Der Schnee wird verteilt …',
+  'Der Kakao wird gekocht …',
+  'Die Kekse werden gebacken …',
+]
+/** Wie lange ein Ladetext stehen bleibt, bevor der nächste kommt. */
+const LOADING_TEXT_INTERVAL_MS = 2200
+/** Mindestdauer, in der der Ladetext auch nach dem Laden der Straße sichtbar bleibt. */
+const LOADING_MIN_DURATION_MS = 1500
 
 /** Die Leinwand mit der 3D-Straße. */
 export function StreetCanvas() {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const [ready, setReady] = useState(false)
   const failed = useStore((state) => state.sceneFailed)
+  const [loadingIndex, setLoadingIndex] = useState(() => Math.floor(Math.random() * LOADING_TEXTS.length))
+  const [minLoadingTimeElapsed, setMinLoadingTimeElapsed] = useState(false)
+  const revealed = ready && minLoadingTimeElapsed
+  const showLoading = !failed && !revealed
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => setMinLoadingTimeElapsed(true), LOADING_MIN_DURATION_MS)
+    return () => window.clearTimeout(timer)
+  }, [])
+
+  useEffect(() => {
+    if (!showLoading) return
+    const timer = window.setInterval(() => {
+      setLoadingIndex((index) => (index + 1) % LOADING_TEXTS.length)
+    }, LOADING_TEXT_INTERVAL_MS)
+    return () => window.clearInterval(timer)
+  }, [showLoading])
 
   useEffect(() => {
     const canvas = canvasRef.current
@@ -174,14 +211,17 @@ export function StreetCanvas() {
           onLookChange: (look) => useStore.setState({ look }),
           onInteract: dismissHint,
           onSquirrelHit: hitSquirrel,
-          onInspectChange: (inspecting) => useStore.setState({ inspecting }),
+          onInspectChange: (inspect) =>
+            useStore.setState({ inspecting: inspect?.label ?? null, inspectActions: inspect?.actions ?? [] }),
+          onMarketViewChange: (marketTowardTree) => useStore.setState({ marketTowardTree }),
           onMarketSpotChange: (marketSpot) =>
             useStore.setState((state) => ({ marketSpot, marketStrolled: state.marketStrolled || marketSpot !== null })),
         })
 
         // Start vor dem Haus von heute – oder vor dem, dessen QR-Code gerade gescannt wurde.
-        const { pendingToken, unlockedDays, focusedDay, insideDay, place } = useStore.getState()
-        const startDay = pendingToken?.day ?? focusedDay ?? insideDay
+        const { pendingToken, unlockedDays, focusedDay, insideDay, place, welcome } = useStore.getState()
+        // Erster Besuch: Die Fahrt aus dem Wald endet vor Haus 1, am Anfang der Straße.
+        const startDay = (welcome === 'arriving' ? 1 : null) ?? pendingToken?.day ?? focusedDay ?? insideDay
           ?? (place === TREE_PLACE ? GATE_DAY : place)
           ?? Math.min(Math.max(unlockedDays, 1), TOTAL_DAYS)
         scene.goToHouse(startDay, true)
@@ -191,6 +231,12 @@ export function StreetCanvas() {
         else if (focusedDay !== null) scene.focusHouse(focusedDay)
         if (place === TREE_PLACE) scene.goToTree()
         if (insideDay !== null) scene.setPaused(true)
+        if (welcome === 'arriving') {
+          // Wer weniger Bewegung möchte, bekommt die Begrüßung ohne die Fahrt aus dem Wald.
+          const calm = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+          if (calm) arrived()
+          else void scene.arrive().then(arrived)
+        }
         // Nur in der Entwicklung: Zugriff auf Szene und Zustand aus der Browser-Konsole.
         if (import.meta.env.DEV || isDevPreview()) Object.assign(window, { __street: scene, __store: useStore })
 
@@ -218,13 +264,13 @@ export function StreetCanvas() {
       <canvas
         ref={canvasRef}
         className="street"
-        data-ready={ready}
+        data-ready={revealed}
         role="img"
         aria-label="Verschneite Weihnachtsstraße mit geschmückten Häusern und dem Tor zum Weihnachtsbaum"
       />
-      {!ready && !failed && (
+      {showLoading && (
         <p className="street__loading" role="status">
-          Die Straße wird geschmückt …
+          {LOADING_TEXTS[loadingIndex]}
         </p>
       )}
     </>

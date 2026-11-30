@@ -47,6 +47,8 @@ export const MARKET_STATIONS: readonly MarketStation[] = [
   { angle: degrees(90), label: 'Kinderkarussell' },
   { angle: degrees(135), label: 'Lebkuchenbude' },
   { angle: degrees(180), label: 'Santas Schlitten' },
+  // Durch den Holzbogen auf den Platz mit dem Riesenrad (siehe `FERRIS_WHEEL`)
+  { angle: FERRIS_WHEEL.angle, label: 'Riesenrad' },
   { angle: degrees(225), label: 'Sterne & Kugeln' },
   { angle: degrees(270), label: 'Erinnerungswand' },
   { angle: degrees(315), label: 'Erzgebirge-Bude' },
@@ -92,6 +94,45 @@ export function adjacentStationWalk(walk: number, step: 1 | -1): number {
   if (step > 0) return STATION_WALKS.find((candidate) => candidate > walk + tolerance) ?? MARKET_LOOP
   return [...STATION_WALKS].reverse().find((candidate) => candidate < walk - tolerance) ?? 0
 }
+
+/** Laufstrecken aller Haltepunkte: Buden, Fahrgeschäfte und die Toröffnung am Ankunftsort. */
+const SHOP_WALKS = MARKET_STATIONS.map((station) => walkTo(station.angle))
+  .sort((a, b) => a - b)
+
+/** Alle Lagen der Buden eine Runde davor, in dieser und eine Runde danach – für den Weg über den Ankunftsort. */
+const shopCandidates = () => [-1, 0, 1].flatMap((lap) => SHOP_WALKS.map((walk) => walk + lap * MARKET_LOOP))
+
+/**
+ * Der Haltepunkt (Bude, Fahrgeschäft oder Toröffnung), der einer Laufstrecke am nächsten liegt.
+ * Über den Ankunftsort hinweg kann das Ergebnis unter 0 oder über einer Runde liegen.
+ */
+export function nearestShopWalk(walk: number): number {
+  let best = SHOP_WALKS[0]
+  for (const candidate of shopCandidates()) {
+    if (Math.abs(candidate - walk) < Math.abs(best - walk)) best = candidate
+  }
+  return best
+}
+
+/** Nächster (`step` = 1) oder voriger (−1) Haltepunkt von hier aus, ohne den aktuellen – auch über den Ankunftsort. */
+export function adjacentShopWalk(walk: number, step: 1 | -1): number {
+  const tolerance = 0.5
+  const candidates = shopCandidates()
+  if (step > 0) return Math.min(...candidates.filter((candidate) => candidate > walk + tolerance))
+  return Math.max(...candidates.filter((candidate) => candidate < walk - tolerance))
+}
+
+/**
+ * Lichtungen im Wald rund um den Markt, auf denen ein paar Rentiere grasen (zwischen den
+ * Stationen, hinter den Buden – im Buden-Blick sieht man sie dahinter durch die Bäume).
+ */
+export const FOREST_DEER = [
+  { angle: degrees(112.5), radius: 24, count: 2 },
+  { angle: degrees(157), radius: 24.5, count: 3 },
+  { angle: degrees(247.5), radius: 24, count: 2 },
+] as const
+/** So weit rund um jede Rentier-Lichtung wachsen keine Bäume. */
+export const FOREST_DEER_CLEARING = 4.2
 
 /** Name der Station, vor der man gerade steht (sonst null). */
 export function stationLabel(walk: number): string | null {

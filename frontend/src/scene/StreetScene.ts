@@ -3,7 +3,10 @@ import { GATE_DAY, SKI_HOUSE_DAY, TREE_PLACE } from '../lib/places.ts'
 import { Builder } from './batch.ts'
 import {
   approachThroughGap,
+  aerialPose,
+  blendPoses,
   computePose,
+  spotPose,
   createPose,
   endTurn,
   gateStopX,
@@ -12,8 +15,9 @@ import {
   treeStopX,
   visibleWidth,
 } from './cameraRig.ts'
-import type { Entrance, StreetEnd } from './cameraRig.ts'
+import type { Entrance, OverviewShot, StreetEnd } from './cameraRig.ts'
 import { FlyCamera } from './flyCamera.ts'
+import { arrivalPose, createArrivalPath } from './arrival.ts'
 import { createCakeConveyor } from './cakeConveyor.ts'
 import { buildBalconyCat } from './cat.ts'
 import type { CakeConveyor } from './cakeConveyor.ts'
@@ -47,8 +51,9 @@ import type { Environment } from './environment.ts'
 import { GATE_FOCUS, GATE_HEIGHT, GATE_WIDTH, buildGate } from './gate.ts'
 import { buildHouse } from './houseBuilder.ts'
 import { createMarket } from './market.ts'
+import type { InspectAction } from './market.ts'
 import type { Market } from './market.ts'
-import { MARKET_LOOP, MARKET_WALK_RADIUS, adjacentStationWalk, marketAngle, nearestStationWalk, stationLabel } from './marketLayout.ts'
+import { MARKET_LOOP, MARKET_WALK_RADIUS, adjacentShopWalk, marketAngle, nearestShopWalk, stationLabel } from './marketLayout.ts'
 import type { HouseAnchors, ShowcaseWindow } from './houseBuilder.ts'
 import {
   DOOR_HEIGHT,
@@ -107,9 +112,12 @@ export interface StreetSceneOptions {
   /** Ein Eichhörnchen auf der Straße wurde mit einem Schneeball getroffen. */
   onSquirrelHit?(): void
   /** Die Kamera zoomt auf ein Objekt (mit dessen Namen) – oder wieder zurück (null). */
-  onInspectChange?(label: string | null): void
+  /** Was gerade herangeholt ist (null: nichts) – samt den Knöpfen, die es anbietet. */
+  onInspectChange?(inspect: { label: string; actions: { id: string; label: string }[] } | null): void
   /** Auf dem Weihnachtsmarkt: vor welcher Bude man gerade steht (null: am Baum oder dazwischen). */
   onMarketSpotChange?(label: string | null): void
+  /** Auf dem Markt: Schaut die Kamera gerade zum Baum (true) oder hinaus zu den Buden? */
+  onMarketViewChange?(towardTree: boolean): void
 }
 
 /** So weit hebt sich die Kamera für den Blick auf den Mond – über alle Dächer hinweg. */
@@ -149,6 +157,8 @@ interface Inspectable {
   pickBonus?: number
   /** Wird betrachtet (true) – oder nicht mehr (false). */
   focus?(on: boolean): void
+  /** Was man damit tun kann, solange man es betrachtet (Knöpfe unter dem Namen). */
+  actions?(): InspectAction[]
   /** Wohin die Kamera fliegt (Weltkoordinaten) – jedes Bild neu, denn manches bewegt sich. */
   view(out: { position: THREE.Vector3; target: THREE.Vector3; fov: number }): void
 }
@@ -174,6 +184,8 @@ type CritterState = 'waiting' | 'rising' | 'up' | 'ducking' | 'hit'
 
 type Ease = (t: number) => number
 const easeInOut: Ease = (t) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2)
+/** Weicher als `easeInOut`: für lange Kamerafahrten, bei denen sich der Blick weit dreht. */
+const easeSine: Ease = (t) => 0.5 - Math.cos(Math.PI * t) / 2
 const easeIn: Ease = (t) => t * t
 const easeOutBack: Ease = (t) => 1 + 2.70158 * (t - 1) ** 3 + 1.70158 * (t - 1) ** 2
 
@@ -360,6 +372,23 @@ export class StreetScene {
   private velocity = 0
   private readonly panTween = new Animated(0)
   private readonly turn = new Animated(0)
+  /** Auf dem Rundgang: 0 = Blick zu den Buden, 1 = Blick zurück auf den Baum. */
+  private readonly marketTree = new Animated(1)
+  /**
+   * Gewählter Blick auf dem Markt (Ziel von `marketTree`). Nur der Knopf wechselt ihn – mit einer
+   * Ausnahme: Wer von der Straße kommt, sieht erst den Baum; beim ersten Weitergehen geht der
+   * Blick zu den Buden (`marketEntry`).
+   */
+  private marketFacesTree = true
+  private marketEntry = true
+  /**
+   * Auf dem Weihnachtsmarkt ist man in einer eigenen Zone: Wischen führt immer im Kreis um den
+   * Baum. Hinaus geht es nur übers Tor (antippen) oder über die Leiste unten.
+   */
+  private inMarket = false
+  /** Gerade auf dem Weg aus dem Markt hinaus – solange zählt der Ankunftsort nicht als Eintritt. */
+  private leavingMarket = false
+  private marketTowardTree = true
   private readonly focus = new Animated(0)
   private readonly enter = new Animated(0)
   private readonly doorOpen = new Animated(0)
@@ -391,13 +420,30 @@ export class StreetScene {
   /** Easter Egg: der Wichtel, der hinter einem gelösten Haus hervorlugt. */
   private elf: { mesh: THREE.Mesh; cornerX: number; day: number } | null = null
   private readonly elfShow = new Animated(0)
+  /** Luftblick (z. B. beim Einrichten): 0 = normale Straßenansicht, 1 = ganz von oben. */
+  private readonly aerialBlend = new Animated(0)
+  private aerialShot: OverviewShot | null = null
+  /** Der Luftblick gleitet von Einstellung zu Einstellung, statt zu springen. */
+  private readonly aerialView = { position: new THREE.Vector3(), target: new THREE.Vector3(), fov: 50 }
+  private readonly aerialGoal = { position: new THREE.Vector3(), target: new THREE.Vector3(), fov: 50 }
+  /** Ankunft beim ersten Besuch: die Fahrt aus dem Wald in die Straße (null, solange keine läuft). */
+  private arrival: { path: THREE.CatmullRomCurve3; progress: Animated; done: () => void } | null = null
+  private readonly arrivalView = { position: new THREE.Vector3(), target: new THREE.Vector3(), fov: 58 }
+  /** Woher der Luftblick gerade gleitet – und wie weit (0 … 1) er schon ist. */
+  private readonly aerialFrom = { position: new THREE.Vector3(), target: new THREE.Vector3(), fov: 50 }
+  private readonly aerialGlide = new Animated(1)
+  private aerialTime = 0
   /** Heranzoomen an ein Easter Egg: 0 = normale Straßenansicht, 1 = ganz nah dran. */
   private readonly inspectBlend = new Animated(0)
   /** Das Objekt, auf das (noch) gezoomt wird – bleibt beim Zurückfliegen bis zum Ende stehen. */
   private inspecting: Inspectable | null = null
   /** true, solange man herangezoomt ist; beim Zurückfliegen schon false. */
   private inspectOpen = false
-  private readonly inspectView = { position: new THREE.Vector3(), target: new THREE.Vector3(), fov: 38 }
+  private readonly inspectView: { position: THREE.Vector3; target: THREE.Vector3; fov: number; near?: number } = {
+    position: new THREE.Vector3(),
+    target: new THREE.Vector3(),
+    fov: 38,
+  }
   private moonSnowman = false
   /** Easter Egg: das Rentier im Giebel. */
   private reindeer: { group: THREE.Group; day: number } | null = null
@@ -878,16 +924,18 @@ export class StreetScene {
           if (this.escapeDrag > 28) this.options.onBackgroundTap()
           return
         }
+        this.leaveMarketEntry()
         this.panTween.set(this.panX)
-        this.panX -= dx * this.unitsPerPixel
+        // Mit Blick auf den Baum läuft der Rundgang andersherum durchs Bild – die Wischrichtung folgt.
+        this.panX -= dx * this.unitsPerPixel * this.marketSwipeSign
       },
       onPanEnd: (velocity) => {
         if (this.locked || this.focusDay !== null) return
-        this.velocity = THREE.MathUtils.clamp(-velocity * this.unitsPerPixel, -70, 70)
+        this.velocity = THREE.MathUtils.clamp(-velocity * this.unitsPerPixel * this.marketSwipeSign, -70, 70)
         this.snapToStation()
       },
       onTurn: (dx) => {
-        if (this.locked || this.focusDay !== null || this.inspectOpen || this.marketWalk > 0.05) return
+        if (this.locked || this.focusDay !== null || this.inspectOpen || this.inMarket) return
         this.turn.set(THREE.MathUtils.clamp(this.turn.value - dx / (this.width * 0.55), -1, 1))
       },
       onTurnEnd: () => {
@@ -916,8 +964,11 @@ export class StreetScene {
         }
         if (this.throwAtCritter(x, y)) return
         if (this.focusDay === null && this.inspectAt(x, y)) return
-        // Auf dem Rundgang liegen Tor und Häuser hinter dem Baum – dort zählt nur der Markt.
-        if (this.marketWalk > 0.5) return
+        // Im Markt zählt von den Häusern nur das Tor: Antippen führt hinaus auf die Straße.
+        if (this.inMarket) {
+          if (this.pick(x, y) === GATE_DAY) this.options.onHouseTap(GATE_DAY)
+          return
+        }
         const day = this.pick(x, y)
         if (day !== null) this.options.onHouseTap(day)
         else if (this.focusDay !== null) this.options.onBackgroundTap()
@@ -934,11 +985,13 @@ export class StreetScene {
         return
       }
       if (this.locked || this.focusDay !== null || event.target !== document.body) return
-      const step = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0
+      let step = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0
       if (step === 0) return
-      // Auf dem Markt geht es von Bude zu Bude; vom Ankunftsort zurück führt der Weg durchs Tor.
-      if (this.place === TREE_PLACE && this.gateOpen && (step > 0 || this.marketWalk > 0.5)) {
-        this.walkMarketTo(adjacentStationWalk(this.marketWalk, step))
+      // Auf dem Markt geht es von Bude zu Bude – immer im Kreis.
+      if (this.inMarket) {
+        this.leaveMarketEntry()
+        step *= this.marketSwipeSign
+        this.walkMarketTo(adjacentShopWalk(this.marketWalk, step < 0 ? -1 : 1))
         this.options.onInteract()
         return
       }
@@ -989,6 +1042,8 @@ export class StreetScene {
    */
   private clampPan(x: number): number {
     const max = maxPanX(this.camera.aspect, this.streetEnd, this.gateOpen)
+    // Im Markt geht es nur im Kreis – auch rückwärts über den Ankunftsort hinaus.
+    if (this.inMarket) return THREE.MathUtils.clamp(x, this.treeStop - MARKET_LOOP, this.treeStop + 2 * MARKET_LOOP)
     if (this.gateOpen && this.turn.value >= 0 && x > max) return Math.min(x, max + 2 * MARKET_LOOP)
     // Ganz links soll das Straßenschild samt etwas Luft ins Bild passen – auch im Hochformat.
     const signLeft = this.layout.signX - SIGN_HALF_WIDTH - SIGN_MARGIN
@@ -1010,22 +1065,60 @@ export class StreetScene {
     return this.gateOpen && this.panX > this.treeStop - 0.01 && this.turn.value >= 0
   }
 
+  /**
+   * Auf dem Markt: zum Baum schauen (true) oder hinaus zu den Buden (false). Am Ankunftsort sieht
+   * man den Baum ohnehin – dort geht es zur ersten Bude.
+   */
+  faceMarket(towardTree: boolean): void {
+    if (!this.gateOpen || this.locked) return
+    this.marketEntry = false
+    this.marketFacesTree = towardTree
+    void this.marketTree.animate(towardTree ? 1 : 0, 1.1)
+    this.options.onInteract()
+  }
+
+  /** Im Buden-Blick läuft der Rundgang mit dem Finger, im Baum-Blick andersherum. */
+  private get marketSwipeSign(): number {
+    return this.inMarket && this.marketFacesTree ? -1 : 1
+  }
+
+  /** Von der Straße gekommen und losgegangen: Jetzt schaut man zu den Buden. */
+  private leaveMarketEntry(): void {
+    if (!this.inMarket || !this.marketEntry) return
+    this.marketEntry = false
+    this.marketFacesTree = false
+    void this.marketTree.animate(0, 0.9)
+  }
+
   /** Geht auf dem Rundgang zu der Stelle `walk` (Meter ab dem Ankunftsort). */
   private walkMarketTo(walk: number): void {
+    this.leaveMarketEntry()
+    // Rückwärts über den Ankunftsort: erst eine Runde weiterzählen, dann dorthin gehen.
+    if (walk < 0) {
+      this.panX += MARKET_LOOP
+      this.grabWalk += MARKET_LOOP
+      this.panTween.set(this.panX)
+      walk += MARKET_LOOP
+    }
     const distance = Math.abs(walk - this.marketWalk)
     this.panTo(this.treeStop + walk, THREE.MathUtils.clamp(0.5 + distance * 0.04, 0.7, 1.8))
   }
 
-  /** Nach dem Wischen auf dem Markt: zur nächsten Bude in Wischrichtung gleiten – wie beim Blättern. */
+  /**
+   * Nach dem Wischen auf dem Markt: zur nächsten Bude in Wischrichtung gleiten – wie beim Blättern.
+   * Es rastet immer an einer Bude ein, nie am Ankunftsort beim Tor.
+   */
   private snapToStation(): void {
+    if (!this.inMarket) return
     const walk = this.marketWalk
-    if (walk <= 0.05) return
     const moved = walk - this.grabWalk
-    const direction = Math.abs(this.velocity) > 3 ? Math.sign(this.velocity) : Math.sign(moved)
-    let target = nearestStationWalk(walk)
-    // Ein deutlicher Wisch zählt, auch wenn er noch nicht bis zur Hälfte reicht.
-    if (direction !== 0 && (Math.abs(this.velocity) > 3 || Math.abs(moved) > 2) && (target - walk) * direction < 0) {
-      target = adjacentStationWalk(walk, direction > 0 ? 1 : -1)
+    if (Math.abs(moved) < 0.05 && Math.abs(this.velocity) < 0.5) return
+    let target = nearestShopWalk(walk)
+    // Langsam losgelassen: die nächste Bude. Nur ein schneller Wisch blättert zur nächsten in
+    // Wischrichtung weiter, auch wenn er noch nicht bis zur Hälfte reicht.
+    const direction = Math.sign(this.velocity)
+    if (Math.abs(this.velocity) > 3 && (target - walk) * direction < 0) {
+      target = adjacentShopWalk(walk, direction > 0 ? 1 : -1)
     }
     this.walkMarketTo(target)
   }
@@ -1061,6 +1154,8 @@ export class StreetScene {
 
   /** Fährt die Kamera vor ein Haus (oder das Tor), ohne es anzufliegen. */
   goToHouse(day: number, instant = false): void {
+    if (this.inMarket && !instant) return this.leaveMarket(() => this.goToHouse(day))
+    if (instant) this.leaveMarketNow()
     const target = this.stop(day).panX()
     if (!instant) return this.panTo(target)
     this.velocity = 0
@@ -1068,9 +1163,122 @@ export class StreetScene {
     this.panTween.set(this.panX)
   }
 
+  /** Raus aus dem Markt: auf dem kürzeren Weg zurück zum Ankunftsort, dann `then` (z. B. zu einem Haus). */
+  private leaveMarket(then: () => void): void {
+    const walk = this.marketWalk % MARKET_LOOP
+    this.inMarket = false
+    this.leavingMarket = true
+    // Auf dem Weg hinaus dreht man sich zum Baum – so wie man gekommen ist. Erst wenn beides
+    // geschafft ist (Ankunftsort erreicht, Blick auf dem Baum), geht es weiter auf die Straße.
+    this.marketFacesTree = true
+    const home = walk > MARKET_LOOP / 2 ? MARKET_LOOP : 0
+    const distance = Math.abs(home - walk)
+    const duration = THREE.MathUtils.clamp(0.5 + distance * 0.03, 0.7, 1.6)
+    const turning = this.marketTree.value < 0.99 ? this.marketTree.animate(1, duration) : Promise.resolve()
+    this.velocity = 0
+    this.panX = this.treeStop + walk
+    this.panTween.set(this.panX)
+    const walking = distance < 0.3 ? Promise.resolve() : this.panTween.animate(this.treeStop + home, duration)
+    void Promise.all([turning, walking]).then(() => {
+      this.panX = this.treeStop
+      this.panTween.set(this.panX)
+      then()
+    })
+  }
+
+  /** Sofort raus aus dem Markt (Sprung ohne Weg, z. B. beim Start). */
+  private leaveMarketNow(): void {
+    if (!this.inMarket) return
+    this.inMarket = false
+    this.leavingMarket = true
+  }
+
   /** Geht durch das offene Tor bis vor den Weihnachtsbaum. */
   goToTree(): void {
-    if (this.gateOpen) this.panTo(this.treeStop)
+    if (!this.gateOpen) return
+    // Schon im Markt: auf dem kürzeren Weg zurück zum Ankunftsort, nicht immer rückwärts.
+    if (this.inMarket) {
+      const walk = this.marketWalk % MARKET_LOOP
+      this.walkMarketTo(walk > MARKET_LOOP / 2 ? MARKET_LOOP : 0)
+      return
+    }
+    this.panTo(this.treeStop)
+  }
+
+  /**
+   * Erster Besuch: Die Kamera kommt aus dem Wald die Waldstraße herunter, um die Kurven und am
+   * Schild vorbei, und landet sanft in der Straßenansicht. Erfüllt sich, sobald sie dort steht.
+   */
+  arrive(seconds = 11): Promise<void> {
+    this.arrival?.done()
+    return new Promise((resolve) => {
+      const progress = new Animated(0)
+      this.arrival = { path: createArrivalPath(), progress, done: resolve }
+      // Fertig ist die Ankunft erst, wenn sie ganz angekommen ist (siehe updateCamera) –
+      // auch wenn sie unterwegs abgekürzt wird.
+      void progress.animate(1, seconds, easeSine)
+    })
+  }
+
+  /** Die Ankunft abkürzen (z. B. beim Antippen): Es geht gleich weiter in die Straßenansicht. */
+  skipArrival(): void {
+    const arrival = this.arrival
+    if (!arrival || arrival.progress.value > 0.92) return
+    void arrival.progress.animate(1, 1.6, easeSine)
+  }
+
+  get arriving(): boolean {
+    return this.arrival !== null
+  }
+
+  /** true, solange ein Luftblick oder fester Platz (ganz oder teilweise) im Bild ist. */
+  get overviewActive(): boolean {
+    return this.aerialBlend.value > 0 || this.aerialBlend.moving
+  }
+
+  /** Schreibt den Namen der beschenkten Person über „Weihnachtsstraße“ aufs Schild am Anfang. */
+  setSignOwner(owner: string | null): void {
+    this.environment.setSignOwner(owner)
+  }
+
+  /** Schwebt über die Straße oder an einen festen Platz (mit null zurück auf die Straße). */
+  overview(shot: OverviewShot | null): void {
+    if (!shot) {
+      // Gemächlich zurück auf die Straße – die Straßenansicht wartet schon am Ziel (siehe flow).
+      if (this.aerialBlend.value > 0) void this.aerialBlend.animate(0, 4.8, easeSine)
+      return
+    }
+    // Aus der Straßenansicht heraus startet der Luftblick dort, wo er hinsoll – das Überblenden
+    // erledigt die Fahrt. Steht er schon, gleitet er von der alten zur neuen Einstellung.
+    const fresh = this.aerialBlend.value === 0 && !this.aerialBlend.moving
+    this.aerialShot = shot
+    if (fresh) {
+      this.computeAerialGoal()
+      this.aerialView.position.copy(this.aerialGoal.position)
+      this.aerialView.target.copy(this.aerialGoal.target)
+      this.aerialView.fov = this.aerialGoal.fov
+      this.aerialGlide.set(1)
+    } else {
+      // Ruhig von der jetzigen Einstellung zur neuen gleiten – sanft an- und auslaufend.
+      this.aerialFrom.position.copy(this.aerialView.position)
+      this.aerialFrom.target.copy(this.aerialView.target)
+      this.aerialFrom.fov = this.aerialView.fov
+      this.aerialGlide.set(0)
+      void this.aerialGlide.animate(1, 3.8, easeSine)
+    }
+    if (this.aerialBlend.value < 1) void this.aerialBlend.animate(1, 2)
+  }
+
+  private computeAerialGoal(): void {
+    const shot = this.aerialShot
+    if (!shot) return
+    if ('spot' in shot) {
+      spotPose(shot.spot, this.layout, this.camera.aspect, this.aerialTime, this.aerialGoal)
+      return
+    }
+    // Die Häuser stehen nicht nach Tagen sortiert – das richtige über seine Nummer suchen.
+    const plot = this.layout.plots.find((entry) => entry.spec.day === shot.day) ?? this.layout.plots[0]
+    aerialPose(shot, plot.x, this.camera.aspect, this.aerialTime, this.aerialGoal)
   }
 
   /** Fliegt nah an den Eingang heran (oder mit null zurück auf die Straße). */
@@ -1081,6 +1289,7 @@ export class StreetScene {
       void this.focus.animate(0, 0.8)
       return
     }
+    if (this.inMarket) return this.leaveMarket(() => this.focusHouse(day))
     const stop = this.stop(day)
     this.aimAt(stop)
     this.focusDay = day
@@ -1097,6 +1306,10 @@ export class StreetScene {
     if (this.focusDay !== null) return
     // Auf dem Rundgang erst zurück zum Ankunftsort, dann umdrehen.
     const walk = this.marketWalk
+    if (direction < 0 && this.inMarket) {
+      this.inMarket = false
+      this.leavingMarket = true
+    }
     if (direction < 0 && walk > 0.05) {
       const home = walk > MARKET_LOOP / 2 ? MARKET_LOOP : 0
       const duration = THREE.MathUtils.clamp(0.5 + Math.abs(home - walk) * 0.03, 0.7, 1.8)
@@ -1123,7 +1336,8 @@ export class StreetScene {
   }
 
   /** Öffnet Tür oder Tor und fährt ins gleißende Licht. Erfüllt sich, wenn die Kamera „drin“ ist. */
-  async playEnter(day: number): Promise<void> {
+  /** `onMove` meldet, wann die Kamera wirklich losfährt – erst dann schwillt das Licht an (siehe flow). */
+  async playEnter(day: number, onMove?: () => void): Promise<void> {
     const stop = this.stop(day)
     this.enteringStop = stop
     this.focusDay = day
@@ -1138,7 +1352,22 @@ export class StreetScene {
     this.doorPortal.visible = stop.opaqueDoor
     this.doorLight.visible = true
     void this.doorOpen.animate(1, 1.15)
+    if (stop.photoUrl) await this.dismissSelfie(stop)
+    onMove?.()
     await this.enter.animate(1, 1.6, easeIn)
+  }
+
+  /**
+   * Das Selfie steht in der offenen Tür: Es zeigt sich kurz (ein frisch aufgenommenes ploppt erst
+   * auf) und verschwindet dann, bevor die Kamera hindurchfährt. Beim Verlassen ploppt es wieder auf.
+   */
+  private async dismissSelfie(stop: Stop): Promise<void> {
+    const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
+    // Ein neues Selfie wird noch geladen – kurz darauf warten, aber nicht ewig.
+    for (let waited = 0; waited < 1200 && (!stop.photo || stop.photoPop.moving); waited += 50) await pause(50)
+    if (!stop.photo || this.enteringStop !== stop) return
+    // Erst ansehen lassen (die Tür ist dann auch ganz offen), dann klein werden und weg.
+    await stop.photoPop.animate(0, 0.45, easeIn, 0.7)
   }
 
   /**
@@ -2115,7 +2344,28 @@ export class StreetScene {
     this.velocity = 0
     if (item.throughGap) this.panTween.set(this.panX)
     void this.inspectBlend.animate(1, 1.1, easeInOut)
-    this.options.onInspectChange?.(item.label)
+    this.announceInspect()
+    this.options.onInteract()
+  }
+
+  /** Meldet Name und Knöpfe des herangeholten Dings an die Oberfläche. */
+  private announceInspect(): void {
+    // Name und Knöpfe können sich ändern (z. B. „Mitfahren“ → „Aussteigen“) – frisch nachschlagen.
+    if (this.inspectOpen && this.inspecting) {
+      const id = this.inspecting.id
+      this.inspecting = this.inspectables().find((item) => item.id === id) ?? this.inspecting
+    }
+    const item = this.inspectOpen ? this.inspecting : null
+    this.options.onInspectChange?.(
+      item ? { label: item.label, actions: (item.actions?.() ?? []).map(({ id, label }) => ({ id, label })) } : null,
+    )
+  }
+
+  /** Ein Knopf des herangeholten Dings wurde gedrückt. */
+  runInspectAction(id: string): void {
+    if (!this.inspectOpen || !this.inspecting) return
+    this.inspecting.actions?.().find((action) => action.id === id)?.run()
+    this.announceInspect()
     this.options.onInteract()
   }
 
@@ -2559,7 +2809,7 @@ export class StreetScene {
     this.updateSnowGlobe(dt)
     if (this.santaWindows?.windows.group.visible) this.santaWindows.windows.update(this.time.value)
     // Der Markt bewegt sich nur, wenn man in seiner Nähe ist.
-    if (this.camera.position.x > this.layout.gateX - 60) this.market.update(dt)
+    if (this.camera.position.x > this.layout.gateX - 60) this.market.update(dt, this.camera.position)
 
     const pixelsPerUnit =
       (this.height * this.pixelRatio) /
@@ -2591,10 +2841,32 @@ export class StreetScene {
     }
     // Eine ganze Runde um den Baum führt wieder an den Ankunftsort.
     if (this.gateOpen && !this.panTween.moving) {
-      while (this.panX >= this.treeStop + MARKET_LOOP) this.panX -= MARKET_LOOP
+      // Beim Umrechnen um eine ganze Runde rückt auch der Startpunkt des Wischens mit –
+      // sonst sähe ein Wisch über den Ankunftsort hinweg wie einer in die Gegenrichtung aus
+      // und die Kamera schnappte zurück.
+      while (this.panX >= this.treeStop + MARKET_LOOP) {
+        this.panX -= MARKET_LOOP
+        this.grabWalk -= MARKET_LOOP
+      }
+      // Rückwärts über den Ankunftsort: weiter im Kreis statt zurück auf die Straße.
+      if (this.inMarket) {
+        while (this.panX < this.treeStop) {
+          this.panX += MARKET_LOOP
+          this.grabWalk += MARKET_LOOP
+        }
+      }
     }
+    if (this.gateOpen && !this.leavingMarket && !this.inMarket && this.panX >= this.treeStop - 0.01) {
+      // Angekommen: erst der Blick auf den Baum.
+      this.inMarket = true
+      this.marketEntry = true
+      this.marketFacesTree = true
+      this.marketTree.set(1)
+    }
+    if (this.leavingMarket && !this.panTween.moving && this.panX < this.treeStop - 0.5) this.leavingMarket = false
 
     this.turn.update(dt)
+    this.marketTree.update(dt)
     this.focus.update(dt)
     this.enter.update(dt)
     this.doorOpen.update(dt)
@@ -2617,13 +2889,45 @@ export class StreetScene {
         aspect: this.camera.aspect,
         end: this.streetEnd,
         orbit: marketAngle(this.marketWalk),
+        marketTree: this.inMarket || this.leavingMarket ? this.marketTree.value : undefined,
       },
       this.pose,
     )
+    this.aerialBlend.update(dt)
+    if (this.aerialBlend.value > 0 && this.aerialShot) {
+      this.aerialTime += dt
+      this.computeAerialGoal()
+      this.aerialGlide.update(dt)
+      const { aerialView: view, aerialGoal: goal } = this
+      if (this.aerialGlide.value < 1) blendPoses(this.aerialFrom, goal, this.aerialGlide.value, view)
+      else {
+        view.position.copy(goal.position)
+        view.target.copy(goal.target)
+        view.fov = goal.fov
+      }
+      // Zwischen Straßenansicht und Luftblick – mit Drehen statt Ziehen des Blickpunkts.
+      blendPoses(this.pose, view, this.aerialBlend.value, this.pose)
+    } else if (this.aerialShot && !this.aerialBlend.moving) {
+      this.aerialShot = null
+    }
+    if (this.arrival) {
+      // Unterwegs aus dem Wald – auf dem letzten Stück in die gewohnte Straßenansicht überblenden.
+      this.arrival.progress.update(dt)
+      const progress = this.arrival.progress.value
+      arrivalPose(this.arrival.path, progress, this.arrivalView)
+      const landing = THREE.MathUtils.smoothstep(progress, 0.68, 1)
+      blendPoses(this.arrivalView, this.pose, landing, this.pose)
+      if (progress >= 1 && !this.arrival.progress.moving) {
+        const { done } = this.arrival
+        this.arrival = null
+        done()
+      }
+    }
     this.inspectBlend.update(dt)
     const blend = this.inspectBlend.value
     if (blend > 0 && this.inspecting) {
       // Zwischen Straßenansicht und Nahaufnahme überblenden.
+      this.inspectView.near = undefined
       this.inspecting.view(this.inspectView)
       if (this.inspecting.throughGap) {
         // Nur wo vor der Lücke wirklich eine Laterne steht, fährt die Kamera an ihr vorbei.
@@ -2643,7 +2947,8 @@ export class StreetScene {
     }
     this.camera.position.copy(this.pose.position)
     this.camera.fov = this.pose.fov
-    this.camera.near = this.inspecting?.throughGap ? THREE.MathUtils.lerp(CAMERA_NEAR, GAP_NEAR, blend) : CAMERA_NEAR
+    const closeUp = this.inspecting?.throughGap ? GAP_NEAR : (this.inspecting ? this.inspectView.near : undefined) ?? CAMERA_NEAR
+    this.camera.near = THREE.MathUtils.lerp(CAMERA_NEAR, closeUp, blend)
     this.camera.lookAt(this.pose.target)
     this.camera.updateProjectionMatrix()
 
@@ -2656,6 +2961,11 @@ export class StreetScene {
     if (spot !== this.marketSpot) {
       this.marketSpot = spot
       this.options.onMarketSpotChange?.(spot)
+    }
+    const towardTree = this.marketFacesTree
+    if (towardTree !== this.marketTowardTree) {
+      this.marketTowardTree = towardTree
+      this.options.onMarketViewChange?.(towardTree)
     }
   }
 

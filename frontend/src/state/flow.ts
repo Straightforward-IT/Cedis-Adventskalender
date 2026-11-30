@@ -23,6 +23,7 @@ import type { Progress } from '../lib/storage.ts'
 import { extractToken, normalizeKey, parseDoorCode, parseToken } from '../lib/token.ts'
 import type { DoorToken } from '../lib/token.ts'
 import { minigameFor } from '../minigames/registry.ts'
+import type { OverviewShot } from '../scene/cameraRig.ts'
 import type { LookDirection, StreetScene } from '../scene/StreetScene.ts'
 import { useStore } from './store.ts'
 
@@ -49,6 +50,8 @@ export function attachScene(next: StreetScene | null): void {
 /** Ein Kamerablick für die Einrichtung: vor ein Haus, nah an eine Tür, oder zum Baum. */
 export interface CameraShot {
   day?: number
+  /** Von schräg oben über die Straße oder von einem festen Platz aus, statt aus Augenhöhe. */
+  view?: OverviewShot
   look?: LookDirection
   /** Nah an den Eingang dieses Hauses heran. */
   focus?: number
@@ -61,13 +64,17 @@ export interface CameraShot {
 let pendingShot: CameraShot | null = null
 
 function applyShot(target: StreetScene, shot: CameraShot): void {
+  // Vom Luftblick zurück auf die Straße: Die Straßenansicht springt gleich ans Ziel, und der
+  // Luftblick blendet langsam dorthin über – eine einzige ruhige Fahrt statt zwei Bewegungen.
+  const landing = !shot.view && target.overviewActive
+  target.overview(shot.view ?? null)
   if (shot.focus !== undefined) {
     target.focusHouse(shot.focus)
     return
   }
   target.focusHouse(null)
   if (shot.tree) target.goToTree()
-  else if (shot.day !== undefined) target.goToHouse(shot.day)
+  else if (shot.day !== undefined) target.goToHouse(shot.day, landing)
   target.look(shot.look ?? 0)
   if (shot.santa) target.flySanta()
 }
@@ -177,7 +184,8 @@ async function loadStatus(): Promise<void> {
       }
       // Wich die Geräteuhr vom Server ab, steht die Kamera noch vor dem falschen Haus.
       const moved = status.unlockedDays !== before.unlockedDays
-      if (moved && !interacted && before.phase === 'street' && before.focusedDay === null) {
+      // Während der Begrüßung bleibt sie vor Haus 1 – danach geht es ohnehin vors Haus von heute.
+      if (moved && !interacted && before.phase === 'street' && before.focusedDay === null && !before.welcome) {
         scene?.goToHouse(Math.min(Math.max(status.unlockedDays, 1), TOTAL_DAYS))
       }
       clearTimeout(statusTimer)
@@ -304,6 +312,7 @@ export function bootstrap(calendarId: string, legacy = false): void {
 
   setCalendarId(calendarId)
   selectCalendarStorage(calendarId, legacy)
+  welcomeKey = `weihnachtsstrasse:willkommen:${calendarId}`
 
   const today = berlinToday(new Date())
   setState({
@@ -312,6 +321,9 @@ export function bootstrap(calendarId: string, legacy = false): void {
     unlockedDays: unlockedDaysOn(today, DEFAULT_CALENDAR_YEAR),
     pendingToken: takeTokenFromAddress() ?? takePendingToken(),
   })
+  // Zum allerersten Mal hier (und nicht über einen gescannten Code): erst ankommen, dann begrüßen.
+  const { progress, pendingToken } = getState()
+  if (!pendingToken && isFirstVisit(progress)) setState({ welcome: 'arriving' })
   void loadSelfies().then((stored) => setState((state) => ({ selfies: { ...stored, ...state.selfies } })))
   void refreshStatus()
   void restoreMyLocation()
@@ -329,6 +341,46 @@ export function bootstrap(calendarId: string, legacy = false): void {
   })
 }
 
+// ------------------------------------------------------------- Begrüßung
+
+let welcomeKey: string | null = null
+
+function welcomed(): boolean {
+  try {
+    return welcomeKey !== null && localStorage.getItem(welcomeKey) !== null
+  } catch {
+    return false
+  }
+}
+
+/** Noch nie hier gewesen: keine Begrüßung gesehen, kein Haus geöffnet, noch nicht gewischt. */
+export function isFirstVisit(progress: Progress, seen = welcomed()): boolean {
+  return !seen && !progress.hintSeen && Object.keys(progress.completed).length === 0 && Object.keys(progress.keys).length === 0
+}
+
+/** Die Ankunft ist vorbei (oder wurde übersprungen): jetzt die Begrüßung zeigen. */
+export function arrived(): void {
+  if (getState().welcome === 'arriving') setState({ welcome: 'card' })
+}
+
+/** Während der Fahrt aus dem Wald: abkürzen. */
+export function skipArrival(): void {
+  scene?.skipArrival()
+  if (!scene) arrived()
+}
+
+/** Begrüßung schließen – danach geht es vor das Haus von heute. */
+export function closeWelcome(): void {
+  try {
+    if (welcomeKey) localStorage.setItem(welcomeKey, new Date().toISOString())
+  } catch {
+    // privater Modus: dann eben beim nächsten Mal noch einmal
+  }
+  const { unlockedDays } = getState()
+  setState({ welcome: null, welcomeShown: true })
+  if (unlockedDays > 1) scene?.goToHouse(Math.min(unlockedDays, TOTAL_DAYS))
+}
+
 // ------------------------------------------------------------- Straße
 
 export function dismissHint(): void {
@@ -343,7 +395,7 @@ export function showToast(text: string): void {
 /** Ein Haus antippen: Die Kamera fliegt zur Tür, die Karte des Hauses erscheint. */
 export function selectHouse(day: number): void {
   const state = getState()
-  if (state.phase !== 'street' || state.modal !== null) return
+  if (state.phase !== 'street' || state.modal !== null || state.welcome !== null) return
   dismissHint()
   if (state.focusedDay === day) return
   setState({ focusedDay: day, notice: null })
@@ -367,6 +419,17 @@ export function visitHouse(day: number): void {
 export function visitTree(): void {
   closeHouse()
   scene?.goToTree()
+}
+
+/** Auf dem Weihnachtsmarkt: zwischen Blick auf den Baum und Blick zu den Buden wechseln. */
+/** Ein Knopf am herangeholten Ding (z. B. am Riesenrad) wurde gedrückt. */
+export function runInspectAction(id: string): void {
+  scene?.runInspectAction(id)
+}
+
+export function toggleMarketView(): void {
+  dismissHint()
+  scene?.faceMarket(!getState().marketTowardTree)
 }
 
 /**
@@ -529,8 +592,11 @@ export async function enterHouse(day: number): Promise<void> {
   setState({ phase: 'opening', focusedDay: day, modal: null, notice: null })
   // Die Kamerafahrt dauert gut anderthalb Sekunden. Sollte sie hängen bleiben
   // (etwa weil der Browser das Zeichnen pausiert), geht es trotzdem weiter.
-  await Promise.race([scene ? scene.playEnter(day) : wait(900), wait(ENTER_TIMEOUT_MS)])
-  setState({ phase: 'inside', insideDay: day })
+  // Das Licht schwillt erst an, wenn die Kamera losfährt (vorher verschwindet ggf. noch das Selfie).
+  const flash = () => setState({ doorFlash: true })
+  if (!scene) flash()
+  await Promise.race([scene ? scene.playEnter(day, flash) : wait(900), wait(ENTER_TIMEOUT_MS)])
+  setState({ phase: 'inside', insideDay: day, doorFlash: false })
   scene?.setPaused(true)
 }
 

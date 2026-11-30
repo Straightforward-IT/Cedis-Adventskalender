@@ -189,6 +189,56 @@
   background: rgb(34 38 79 / 0.55);
 }
 
+.strip__street {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  height: 100%;
+}
+
+/* Der Weihnachtsmarkt hinter dem Tor: eine eigene Zone am Ende der Leiste. */
+.strip__market {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 46px;
+  height: 32px;
+  margin-left: 10px;
+  margin-right: -2px;
+  border: 0;
+  border-radius: 999px;
+  background: rgb(255 246 230 / 0.12);
+  color: rgb(255 246 230 / 0.45);
+}
+
+.strip__market::before {
+  content: '';
+  position: absolute;
+  left: -7px;
+  top: 6px;
+  bottom: 6px;
+  width: 1.5px;
+  border-radius: 1px;
+  background: rgb(255 246 230 / 0.35);
+}
+
+.strip__market svg {
+  width: 18px;
+  height: 18px;
+}
+
+.strip__market[data-open='true'] {
+  background: rgb(143 220 174 / 0.22);
+  color: #8fdcae;
+}
+
+.strip__market[data-near='true'] {
+  background: var(--cream);
+  color: var(--pine);
+  box-shadow: 0 0 0 2.5px var(--berry);
+}
+
 .strip__dot {
   position: relative;
   flex: 1;
@@ -484,6 +534,18 @@
   font-family: var(--font-display);
   font-size: 1.05rem;
   white-space: nowrap;
+}
+
+.inspect__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+
+.chip--action {
+  background: var(--berry);
+  color: var(--cream);
 }
 
 @keyframes inspect-in {

@@ -144,30 +144,64 @@ function addArch(builders: Builders): void {
   }
 }
 
-/** Verschneite Hecken mit Lichterkette – sie schließen an die Pfeiler an und reichen bis in den Wald. */
+/**
+ * Verschneite Hecken mit Lichterkette – sie schließen an die Pfeiler an und reichen bis in den Wald.
+ * Eine dichte, gestutzte Hecke: ein Kern mit gerundeter Krone, an den Seiten breite, flache
+ * Wölbungen (keine einzelnen Kugeln), obenauf eine durchgehende, wellige Schneedecke, die hier und
+ * da über die Kante hängt. Nur wenige Beerenbüschel.
+ */
 function addHedges(builders: Builders): void {
   const { solid, rnd } = builders
   const lights = BULB_COLORS.multi.map(col)
+  const greens = ['#2f6a49', '#357452', '#2b5f42', '#316e4c'].map((hex) => col(hex))
+  const core = col('#2a5d41')
+  const snow = col(SNOW)
+  const berry = col(BERRY)
   const inner = PILLAR_X + PILLAR_WIDTH / 2
+  const depth = 0.86
+  const crown = HEDGE_HEIGHT - 0.22
   for (const [side, outer] of [
     [-1, 13.5],
     [1, 26],
   ]) {
-    let index = 0
-    for (let from = inner; from < outer; ) {
-      const length = Math.min(rnd.range(1.8, 2.8), outer - from)
-      const height = HEDGE_HEIGHT + rnd.range(-0.12, 0.1)
-      const middle = side * (from + length / 2)
-      solid.box(middle, height / 2, 0, length + 0.02, height, 0.9, col(PINE[index % PINE.length]))
-      solid.box(middle, height + 0.07, 0, length + 0.06, 0.14, 0.98, col(SNOW))
-      solid.sphere(middle, height + 0.12, 0, length * rnd.range(0.2, 0.34), 0.15, 0.4, col(SNOW))
-      from += length
-      index += 1
+    const length = outer - inner
+    const middle = side * (inner + length / 2)
+    // Kern mit gerundeter Krone (liegender Zylinder obenauf)
+    solid.box(middle, crown / 2, 0, length, crown, depth, core)
+    solid.cylinder(middle, crown - 0.08, 0, depth / 2, depth / 2, length, 14, core, { z: Math.PI / 2 })
+    // Durchgehende Schneeschicht auf der ganzen Länge – darauf die welligen Polster
+    solid.box(middle, crown + 0.32, 0, length + 0.1, 0.07, depth * 0.8, snow)
+
+    const step = 0.75
+    for (let along = inner + 0.3; along < outer - 0.15; along += step) {
+      const x = side * (along + rnd.range(-0.1, 0.1))
+      const swell = rnd.range(0.9, 1.15)
+      // Breite, flache Wölbungen vorn und hinten – sie verschmelzen zu einer welligen Wand
+      for (const face of [-1, 1]) {
+        solid.sphere(x, HEDGE_HEIGHT * rnd.range(0.42, 0.55), face * depth / 2, 0.62 * swell, 0.62, 0.14, rnd.pick(greens))
+      }
+      // Buckelige Krone
+      solid.sphere(x, crown + 0.05, 0, 0.6 * swell, 0.22, depth / 2 + 0.06, rnd.pick(greens))
+      // Wellige Schneedecke: dicke, breite Polster, die sich überlappen und alles Grün oben verdecken
+      solid.sphere(x, crown + 0.3 + rnd.range(-0.02, 0.03), 0, 0.68, 0.14, depth / 2 + 0.08, snow)
+      // Hier und da hängt der Schnee über die Kante
+      if (rnd.chance(0.4)) {
+        const face = rnd.chance(0.7) ? 1 : -1
+        solid.sphere(x + rnd.range(-0.2, 0.2), crown + 0.12, face * (depth / 2 + 0.08), 0.26, 0.1, 0.1, snow)
+      }
+      // Wenige Beerenbüschel
+      if (rnd.chance(0.18)) {
+        const bx = x + rnd.range(-0.25, 0.25)
+        const by = HEDGE_HEIGHT * rnd.range(0.35, 0.65)
+        for (const [dx, dy] of [[0, 0], [0.05, 0.03], [-0.04, 0.04]] as const) {
+          solid.sphere(bx + dx, by + dy, depth / 2 + 0.15, 0.04, 0.04, 0.035, berry)
+        }
+      }
     }
-    index = 0
+    let index = 0
     for (let x = inner + 0.35; x < outer - 0.2; x += 0.55) {
       const sag = 0.08 * Math.sin(index * 1.3)
-      addBulb(builders, side * x, HEDGE_HEIGHT - 0.3 + sag, 0.5, lights[index++ % lights.length], 0.07)
+      addBulb(builders, side * x, HEDGE_HEIGHT - 0.3 + sag, depth / 2 + 0.22, lights[index++ % lights.length], 0.07)
     }
   }
 }

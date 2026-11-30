@@ -31,6 +31,19 @@
   pointer-events: none;
 }
 
+.wizard__title[data-meter] {
+  right: calc(var(--safe-right) + 120px);
+}
+
+/* Schnee-o-Meter oben rechts, sobald ein Ort feststeht – wie in der fertigen Straße. */
+.wizard__meter {
+  position: absolute;
+  top: calc(var(--safe-top) + 14px);
+  right: calc(var(--safe-right) + 14px);
+  z-index: 4;
+  animation: wizard-fade 0.6s ease both;
+}
+
 .wizard__title h1 {
   font-size: clamp(1.5rem, 5.5vw, 2.4rem);
   animation: wizard-fade 0.6s ease both;
@@ -223,10 +236,16 @@
     border-radius: 30px;
   }
 
-  .wizard__title {
+  .wizard__title,
+  .wizard__title[data-meter] {
     top: 32px;
     left: 40px;
     right: 480px;
+  }
+
+  .wizard__meter {
+    top: 28px;
+    right: calc(var(--safe-right) + 32px);
   }
 }
 

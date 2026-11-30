@@ -644,8 +644,17 @@ class HouseBuilder {
     const z = spec.roof.type === 'side' ? -d * 0.66 : -d * 0.55
     const top = this.roofHeightAt(x) + 1
     solid.box(x, top - 0.8, z, 0.52, 1.6, 0.52, col(CHIMNEY_BRICK))
-    solid.box(x, top + 0.04, z, 0.66, 0.1, 0.66, col(STONE))
-    solid.box(x, top + 0.14, z, 0.6, 0.12, 0.6, this.snow)
+    // Oben ist der Stein vom Rauch dunkel geworden.
+    solid.box(x, top - 0.1, z, 0.53, 0.2, 0.53, col('#6e4136'))
+    // Auf dem warmen Schornstein bleibt kein Schnee liegen. Oben ein Rahmen aus Abdeckplatten,
+    // in der Mitte die offene, rußschwarze Öffnung (wie beim Sprung hinein in Haus 12).
+    const rim = 0.15
+    const outer = 0.66
+    for (const side of [-1, 1]) {
+      solid.box(x + side * (outer - rim) / 2, top + 0.04, z, rim, 0.1, outer, col(STONE))
+      solid.box(x, top + 0.04, z + side * (outer - rim) / 2, outer - 2 * rim, 0.1, rim, col(STONE))
+    }
+    solid.box(x, top + 0.0, z, outer - 2 * rim + 0.01, 0.04, outer - 2 * rim + 0.01, col('#0e0a09'))
     this.smoke = new THREE.Vector3(x, top + 0.3, z)
     this.top = Math.max(this.top, top + 0.3)
   }

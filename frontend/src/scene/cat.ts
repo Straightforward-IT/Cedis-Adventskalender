@@ -23,7 +23,17 @@ export const TUXEDO_COAT: CatCoat = { fur: '#2c2729', stripe: '#211d1f', chest: 
  * zur Straße (+z). Der Schwanz ist ein eigenes Teil, damit er hin und her wedeln kann –
  * sein Ursprung liegt am Ansatz. Mit `coat` bekommt sie ein anderes Fell.
  */
-export function buildBalconyCat(coat: CatCoat = GINGER_COAT): { body: THREE.BufferGeometry; tail: THREE.BufferGeometry; tailBase: THREE.Vector3 } {
+export function buildBalconyCat(
+  coat: CatCoat = GINGER_COAT,
+  options: { freePaw?: boolean } = {},
+): {
+  body: THREE.BufferGeometry
+  tail: THREE.BufferGeometry
+  tailBase: THREE.Vector3
+  /** Mit `freePaw`: die rechte Vorderpfote als eigenes Teil (Ursprung an der Schulter, hängt nach unten). */
+  paw?: THREE.BufferGeometry
+  pawBase?: THREE.Vector3
+} {
   const b = new Builder()
   const fur = col(coat.fur)
   const stripe = col(coat.stripe)
@@ -36,9 +46,18 @@ export function buildBalconyCat(coat: CatCoat = GINGER_COAT): { body: THREE.Buff
   b.sphere(0, 0.16, -0.02, 0.13, 0.17, 0.14, fur)
   for (const side of [-1, 1]) b.sphere(side * 0.085, 0.08, -0.04, 0.07, 0.08, 0.1, fur)
   b.sphere(0, 0.19, 0.08, 0.075, 0.11, 0.06, white)
-  for (const side of [-1, 1]) {
+  for (const side of options.freePaw ? [-1] : [-1, 1]) {
     b.cylinder(side * 0.045, 0.07, 0.09, 0.026, 0.024, 0.13, 8, fur)
     b.sphere(side * 0.045, 0.015, 0.105, 0.032, 0.02, 0.04, white)
+  }
+  // Die freie Pfote: Bein von der Schulter abwärts, unten das weiße Pfötchen
+  let paw: THREE.BufferGeometry | undefined
+  if (options.freePaw) {
+    const p = new Builder()
+    p.sphere(0, 0, 0, 0.03, 0.03, 0.03, fur)
+    p.cylinder(0, -0.075, 0.01, 0.027, 0.024, 0.15, 8, fur)
+    p.sphere(0, -0.155, 0.025, 0.032, 0.022, 0.04, white)
+    paw = p.batch.build('lit')
   }
   for (const y of [0.12, 0.19, 0.25]) b.box(0, y, -0.15, 0.12, 0.018, 0.02, stripe)
 
@@ -77,5 +96,11 @@ export function buildBalconyCat(coat: CatCoat = GINGER_COAT): { body: THREE.Buff
     t.sphere(x1, y1, z1, 0.026, 0.026, 0.026, i === points.length - 1 ? stripe : fur)
   }
 
-  return { body: b.batch.build('lit'), tail: t.batch.build('lit'), tailBase: new THREE.Vector3(0.06, 0.05, -0.12) }
+  return {
+    body: b.batch.build('lit'),
+    tail: t.batch.build('lit'),
+    tailBase: new THREE.Vector3(0.06, 0.05, -0.12),
+    paw,
+    pawBase: paw ? new THREE.Vector3(0.045, 0.165, 0.08) : undefined,
+  }
 }

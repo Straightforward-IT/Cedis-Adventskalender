@@ -86,7 +86,13 @@ export function createNumberAtlas(): NumberAtlas {
 }
 
 /** Straßenschild am Anfang der Straße. */
-export function createSignTexture(text: string): PaintedTexture {
+export interface SignTexture extends PaintedTexture {
+  /** Wem die Straße gehört – steht dann klein über dem Straßennamen („Mias“). null = nur der Name. */
+  setOwner(owner: string | null): void
+}
+
+export function createSignTexture(text: string): SignTexture {
+  let owner: string | null = null
   const painted = paintedTexture(1024, 256, (context) => {
     context.fillStyle = '#2f6650'
     context.beginPath()
@@ -100,11 +106,27 @@ export function createSignTexture(text: string): PaintedTexture {
     context.fillStyle = '#fff4dd'
     context.textAlign = 'center'
     context.textBaseline = 'middle'
-    context.font = `600 112px ${DISPLAY_FONT}`
-    context.fillText(text, 512, 136, 900)
+    if (owner) {
+      context.font = `600 64px ${DISPLAY_FONT}`
+      context.fillStyle = '#f2c14e'
+      context.fillText(owner, 512, 82, 860)
+      context.fillStyle = '#fff4dd'
+      context.font = `600 96px ${DISPLAY_FONT}`
+      context.fillText(text, 512, 164, 900)
+    } else {
+      context.font = `600 112px ${DISPLAY_FONT}`
+      context.fillText(text, 512, 136, 900)
+    }
   })
   painted.texture.anisotropy = 4
-  return painted
+  return {
+    ...painted,
+    setOwner(next) {
+      if (next === owner) return
+      owner = next
+      painted.repaint()
+    },
+  }
 }
 
 export interface MarketSign {

@@ -135,14 +135,20 @@ function addBand(solid: Builder, paint: THREE.Color, profile: (sample: Sample) =
   geometry.dispose()
 }
 
-/** Der ansteigende Waldboden – knapp unter der flachen Schneedecke beginnend, damit nichts flimmert. */
+/** Wo der Waldhang liegt: Dort (und nur dort) trägt er den Schnee – die flache Decke spart ihn aus. */
+export const HILLSIDE = { startX: ROAD_START_X - 2, endX: -160, minZ: ROAD_CENTER_Z - 64, maxZ: ROAD_CENTER_Z + 64 }
+
+/** Der ansteigende Waldboden; an seinen Rändern liegt er genau auf Höhe der flachen Schneedecke. */
 function addHillside(solid: Builder): void {
-  const xs: number[] = []
-  for (let x = ROAD_START_X - 2; x >= -160; x -= x > -70 ? 2 : 6) xs.push(x)
+  // Die erste Reihe liegt einen Meter unter der flachen Decke (knapp darunter) – so ist die Naht
+  // zwischen beiden überdeckt und nirgends schimmert ein Spalt.
+  const xs: number[] = [HILLSIDE.startX + 1]
+  for (let x = HILLSIDE.startX - 1; x >= HILLSIDE.endX; x -= x > -70 ? 2 : 6) xs.push(x)
+  if (xs[xs.length - 1] !== HILLSIDE.endX) xs.push(HILLSIDE.endX)
   const zs: number[] = []
-  for (let z = ROAD_CENTER_Z - 64; z <= ROAD_CENTER_Z + 64; z += 4) zs.push(z)
+  for (let z = HILLSIDE.minZ; z <= HILLSIDE.maxZ; z += 4) zs.push(z)
   const positions: number[] = []
-  for (const x of xs) for (const z of zs) positions.push(x, forestGround(x, z) - 0.02, z)
+  for (const x of xs) for (const z of zs) positions.push(x, forestGround(x, z) - (x > HILLSIDE.startX ? 0.012 : 0), z)
   const indices: number[] = []
   for (let i = 0; i < xs.length - 1; i++) {
     for (let j = 0; j < zs.length - 1; j++) {

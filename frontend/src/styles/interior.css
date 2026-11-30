@@ -250,10 +250,14 @@
   transition: opacity 0.9s ease-out;
 }
 
-/* Die Tür geht auf: Das Licht schwillt an, während die Kamera hineinfährt. */
+/* Die Tür geht auf: Bis die Kamera losfährt, bleibt das Licht aus (nur Klicks sind gesperrt) … */
 .light[data-phase='opening'] {
-  opacity: 1;
   pointer-events: auto;
+}
+
+/* … dann schwillt es an, während die Kamera hineinfährt (Fahrt: 1,6 s in StreetScene.playEnter). */
+.light[data-phase='opening'][data-flash] {
+  opacity: 1;
   transition: opacity 0.95s cubic-bezier(0.55, 0, 0.9, 0.5) 0.6s;
 }
 

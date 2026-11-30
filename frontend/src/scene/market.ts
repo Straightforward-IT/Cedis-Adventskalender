@@ -4,13 +4,15 @@ import { TOTAL_DAYS } from '../lib/calendar.ts'
 import { Builder } from './batch.ts'
 import { GREY_COAT, TUXEDO_COAT, buildBalconyCat } from './cat.ts'
 import type { CatCoat } from './cat.ts'
-import { buildPeekingElf, buildStandingElf } from './elf.ts'
+import { buildPeekingElf, createElf } from './elf.ts'
+import type { ElfRig } from './elf.ts'
 import { addStreetLantern } from './environment.ts'
 import { buildMug, createGluehweinStand } from './gluehweinStand.ts'
 import { createMeadowHerd } from './meadowReindeer.ts'
 import type { MeadowHerd } from './meadowReindeer.ts'
 import {
   FERRIS_WHEEL,
+  FOREST_DEER,
   MARKET_CLEARING,
   MARKET_PATH_HALF_WIDTH,
   MARKET_WALK_RADIUS,
@@ -33,7 +35,7 @@ import type { TimeUniform } from './materials.ts'
 import { BERRY, BULB_COLORS, GOLD, IRON, PINE, SNOW, WOOD, WOOD_DARK, col } from './palette.ts'
 import { addFir, addGift, addSnowman, addWallLantern, decoGlow, haloOf } from './props.ts'
 import type { Builders } from './props.ts'
-import { buildSanta, buildSleigh } from './sleigh.ts'
+import { buildSleigh, buildStandingSanta } from './sleigh.ts'
 import { buildSquirrel } from './squirrel.ts'
 import { createMarketSigns } from './textures.ts'
 import type { NumberAtlas } from './textures.ts'
@@ -64,6 +66,8 @@ const SPOTS = {
   oreMountains: { angle: deg(315), radius: 15.3 },
   wheel: { angle: FERRIS_WHEEL.angle, radius: FERRIS_WHEEL.radius },
 } as const
+/** Auf diesem Geschenk sitzt nach Haus 12 die Katze – mit Abstand zum Gleis. */
+const CAT_GIFT_RADIUS = 3.0
 /** Die kleine Eisenbahn fährt auf diesem Kreis um den Baum. */
 const TRACK_RADIUS = 4.9
 /** Hier schlendern Wichtel um den Markt. */
@@ -108,14 +112,28 @@ export interface MarketView {
   position: THREE.Vector3
   target: THREE.Vector3
   fov: number
+  /** Wie nah vor der Kamera noch gezeichnet wird – beim Mitfahren viel näher als sonst. */
+  near?: number
 }
 
 /** Etwas auf dem Markt, das man antippen und heranholen kann. */
+/**
+ * Etwas, das man mit einem herangeholten Ding tun kann – erscheint als Knopf unter seinem Namen
+ * (z. B. „Schneller drehen“ am Riesenrad). `run` darf die Liste ändern; sie wird danach neu gelesen.
+ */
+export interface InspectAction {
+  id: string
+  label: string
+  run(): void
+}
+
 export interface MarketInspectable {
   id: string
   label: string
   object: THREE.Object3D
   view(out: MarketView): void
+  /** Was man damit tun kann, solange man es betrachtet. */
+  actions?(): InspectAction[]
   /** Um so viele Meter zählt ein Treffer als näher (kleines Tier auf großem Ding). */
   pickBonus?: number
   /** Wird betrachtet (true) – oder nicht mehr (false). */
@@ -135,7 +153,8 @@ export interface MarketOptions {
 
 export interface Market {
   group: THREE.Group
-  update(dt: number): void
+  /** `viewer`: Standort der Kamera – Wichtel in der Nähe schauen zu ihr. */
+  update(dt: number, viewer?: THREE.Vector3): void
   /** Am 24. öffnet der Markt: Lichter gehen an, alles dreht sich. */
   setOpen(open: boolean, immediate: boolean): void
   /** Die gelösten Tage – danach richten sich die Gäste. */
@@ -190,6 +209,13 @@ export function createMarket(options: MarketOptions): Market {
   const meshOf = (geometry: THREE.BufferGeometry, material: THREE.Material = solidMaterial) => {
     geometries.push(geometry)
     return new THREE.Mesh(geometry, material)
+  }
+  /** Feste Teile eines kleinen Sammlers als Meshes (Flächen, Lichter, Lichthöfe). */
+  const toMeshesOf = (builders: Builders) => {
+    const meshes: THREE.Mesh[] = [meshOf(builders.solid.batch.build('lit'))]
+    if (!builders.glow.batch.isEmpty) meshes.push(meshOf(builders.glow.batch.build('glow'), glowMaterial))
+    if (!builders.halo.batch.isEmpty) meshes.push(meshOf(builders.halo.batch.build('glow'), haloMaterial))
+    return meshes
   }
   const hitbox = (width: number, height: number, depth: number, y = height / 2) => {
     const geometry = new THREE.BoxGeometry(width, height, depth)
@@ -424,26 +450,27 @@ export function createMarket(options: MarketOptions): Market {
     const reach = rnd.range(3.55, 4.3)
     const size = rnd.range(0.5, 0.9)
     // Nicht aufs Schotterbett der Eisenbahn
-    const position = at(angle, Math.min(reach, TRACK_RADIUS - 0.55 - size * 0.72))
+    // Mit Abstand zum Gleis – wer mit der Bahn fährt, soll nicht durch Geschenke fahren.
+    const position = at(angle, Math.min(reach - 0.6, TRACK_RADIUS - 1.5 - size * 0.72))
     addGift(b, position.x, 0, position.z, size, size * rnd.range(0.6, 1), size)
     if (rnd.chance(0.35)) addGift(b, position.x + rnd.range(-0.05, 0.05), size * 0.8, position.z, size * 0.55, size * 0.45, size * 0.55)
   }
   // Vorn, im Blick vom Tor: ein Turm aus Geschenken und ein großes mit Schleife
   {
-    const tower = at(deg(11), 3.75)
+    const tower = at(deg(11), 2.85)
     let y = 0
     for (const size of [0.86, 0.66, 0.48, 0.3]) {
       addGift(b, tower.x, y, tower.z, size, size * 0.62, size)
       y += size * 0.62
     }
-    const big = at(deg(334), 3.7)
+    const big = at(deg(334), 2.8)
     addGift(b, big.x, 0, big.z, 0.95, 0.75, 0.95)
-    const small = at(deg(0.5), 3.95)
+    const small = at(deg(0.5), 3.0)
     addGift(b, small.x, 0, small.z, 0.5, 0.36, 0.5)
     addGift(b, small.x, 0.36, small.z, 0.32, 0.24, 0.32)
   }
   // Das Geschenk, auf dem nach Haus 12 die Katze sitzt
-  const catSpot = at(deg(349), 3.95)
+  const catSpot = at(deg(349), CAT_GIFT_RADIUS)
   solid.box(catSpot.x, 0.21, catSpot.z, 0.62, 0.42, 0.56, col('#efe2cb'), { y: facingOutward(deg(349)) })
   solid.box(catSpot.x, 0.21, catSpot.z, 0.64, 0.44, 0.12, col(BERRY), { y: facingOutward(deg(349)) })
   solid.box(catSpot.x, 0.21, catSpot.z, 0.12, 0.44, 0.58, col(BERRY), { y: facingOutward(deg(349)) })
@@ -499,7 +526,7 @@ export function createMarket(options: MarketOptions): Market {
     // Zwei Signale am Gleis, mit roter und grüner Lampe
     for (const degrees of [150, 330]) {
       const angle = deg(degrees)
-      const p = at(angle, TRACK_RADIUS + 0.75)
+      const p = at(angle, TRACK_RADIUS + 1.25)
       solid.box(p.x, 0.5, p.z, 0.06, 1.0, 0.06, col('#3b3540'))
       solid.box(p.x, 0.98, p.z, 0.16, 0.34, 0.1, col('#2b2b33'), { y: facingOutward(angle) })
       const light = { ...decoGlow(track, 0.1), interior: 1 }
@@ -568,7 +595,7 @@ export function createMarket(options: MarketOptions): Market {
 
   // Laternen zwischen den Stationen (die übrigen stehen schon seit jeher am Platz)
   for (const angle of [deg(67.5), deg(112.5)]) {
-    const position = at(angle, 13.3)
+    const position = at(angle, 13.8)
     addStreetLantern(b, position.x, position.z)
   }
 
@@ -735,6 +762,29 @@ export function createMarket(options: MarketOptions): Market {
   group.add(carousel.group)
 
   const wheel = createFerrisWheel(rideMaterials)
+  /** Mitfahren im Riesenrad: in Gondel 6 (gegenüber dem Mondstaub-Mann), mit sanftem Ein- und Aussteigen. */
+  const RIDE_GONDOLA = 6
+  const ride = { on: false, blend: 0 }
+  const ridePosition = new THREE.Vector3()
+  const rideTarget = new THREE.Vector3()
+  /** Mitfahren in Eisenbahn und Karussell – genauso: einsteigen, mitfahren, aussteigen. */
+  const trainRide = { on: false, blend: 0 }
+  const carouselRide = { on: false, blend: 0 }
+  /** Blendet den Blick vom Betrachten zum Mitfahren über (`blend` 0 … 1). */
+  const blendRide = (out: MarketView, state: { blend: number }, seat: (position: THREE.Vector3, target: THREE.Vector3) => void, fov: number) => {
+    if (state.blend <= 0) return
+    seat(ridePosition, rideTarget)
+    const blend = THREE.MathUtils.smootherstep(state.blend, 0, 1)
+    out.position.lerp(ridePosition, blend)
+    out.target.lerp(rideTarget, blend)
+    out.fov += (fov - out.fov) * blend
+    // Mitten im Fahrgeschäft: Was direkt vor einem ist (Lok, Gondel, Rentier), soll nicht weggeschnitten werden.
+    out.near = THREE.MathUtils.lerp(out.near ?? 0.8, 0.12, blend)
+  }
+  const rideButtons = (state: { on: boolean }) =>
+    state.on
+      ? [{ id: 'leave', label: 'Aussteigen', run: () => (state.on = false) }]
+      : [{ id: 'ride', label: 'Mitfahren', run: () => (state.on = true) }]
   // Das Rad zeigt mit seiner Vorderseite zum Baum.
   place(wheel.group, SPOTS.wheel.angle, SPOTS.wheel.radius, Math.PI)
   group.add(wheel.group)
@@ -759,7 +809,8 @@ export function createMarket(options: MarketOptions): Market {
     s2.box(0, STAGE.height / 2, 0, STAGE.length, STAGE.height, STAGE.depth, col(WOOD))
     for (let x = -half + 0.3; x < half; x += 0.3) s2.box(x, STAGE.height / 2, STAGE.depth / 2 + 0.005, 0.02, STAGE.height - 0.06, 0.02, col(WOOD_DARK))
     s2.box(0, STAGE.height + 0.01, 0, STAGE.length - 0.3, 0.02, STAGE.depth - 0.4, col('#9c2f2a'))
-    s2.box(0, STAGE.height - 0.03, 0, STAGE.length + 0.08, 0.06, STAGE.depth + 0.08, col(WOOD_DARK))
+    // Abschlusskante knapp unter der Bühnenoberfläche – nicht in gleicher Höhe, sonst flimmert es von oben.
+    s2.box(0, STAGE.height - 0.045, 0, STAGE.length + 0.08, 0.06, STAGE.depth + 0.08, col(WOOD_DARK))
     // Tannengirlande mit Lämpchen an der Bühnenkante
     const lights = BULB_COLORS.multi.map(col)
     for (let i = 0; i <= 28; i++) {
@@ -790,30 +841,35 @@ export function createMarket(options: MarketOptions): Market {
   group.add(sleighSpot)
 
   const santa = new THREE.Group()
-  santa.add(meshOf(buildSanta()))
+  santa.add(meshOf(buildStandingSanta()))
   santa.position.set(1.05, STAGE.height + 0.86, 0.8)
   santa.visible = false
   sleighSpot.add(santa)
 
   let herd: MeadowHerd | null = null
+  // Ein paar Rentiere grasen auf kleinen Lichtungen im Wald rund um den Markt.
+  const forestDeer = FOREST_DEER.map(({ angle, radius, count }) => {
+    const deer = createMeadowHerd(solidMaterial, time, { minX: -2.4, maxX: 2.4, minZ: -2.4, maxZ: 2.4 }, count, { rudolph: false })
+    deer.group.position.copy(at(angle, radius))
+    group.add(deer.group)
+    return deer
+  })
 
   // ------------------------------------------------------------ Wichtel: Verkäufer und Spaziergänger
-  const elfGeometries = new Map<number, THREE.BufferGeometry>()
-  const elfOf = (look: number) => {
-    let geometry = elfGeometries.get(look)
-    if (!geometry) {
-      geometry = buildStandingElf(look)
-      elfGeometries.set(look, geometry)
-      geometries.push(geometry)
-    }
-    return new THREE.Mesh(geometry, solidMaterial)
+  /** Alle Wichtel atmen, blinzeln und schauen sich um; die Verkäufer winken, wenn man vor ihrer Bude ankommt. */
+  const elves: { rig: ElfRig; greets: boolean; since: number }[] = []
+  const elfOf = (look: number, greets = false) => {
+    const rig = createElf(look, solidMaterial, elves.length * 3 + look)
+    elves.push({ rig, greets, since: -1 })
+    return rig.root
   }
+  const elfWorld = new THREE.Vector3()
 
   const sellers: THREE.Object3D[] = []
   for (const [key, look] of [['lebkuchen', 1], ['stars', 2], ['oreMountains', 0]] as const) {
     const { angle, radius } = SPOTS[key]
     const seller = new THREE.Group()
-    const elf = elfOf(look)
+    const elf = elfOf(look, true)
     elf.scale.setScalar(0.85)
     seller.add(elf)
     seller.position.set(key === 'stars' ? -0.55 : 0.55, 0.5, -0.25)
@@ -874,6 +930,35 @@ export function createMarket(options: MarketOptions): Market {
     group.add(root)
     return { ...walker, root, body, stride: walker.angle * 7 }
   })
+  // Ein Eichhörnchen mit Kakao (und Sahne!) hüpft am Innenrand des Rundwegs entlang.
+  const cocoaGeometry = buildSquirrel('cocoa')
+  geometries.push(cocoaGeometry)
+  const cocoaSquirrel = { root: new THREE.Group(), body: new THREE.Mesh(cocoaGeometry, solidMaterial), angle: 1.2, hop: 0, pause: 0 }
+  cocoaSquirrel.body.scale.setScalar(0.42)
+  cocoaSquirrel.root.add(cocoaSquirrel.body)
+  group.add(cocoaSquirrel.root)
+  const updateCocoaSquirrel = (dt: number, t: number) => {
+    const s = cocoaSquirrel
+    // Hüpft ein Stück, bleibt stehen, nippt am Kakao, hüpft weiter.
+    if (s.pause > 0) {
+      s.pause -= dt
+      s.hop = 0
+      s.body.rotation.x = Math.max(0, Math.sin(t * 2.4)) ** 6 * -0.35
+    } else {
+      s.hop += dt * 2.6
+      s.angle -= (dt * 0.55) / 10.6
+      if (s.hop > 12 + Math.sin(t) * 4) {
+        s.hop = 0
+        s.pause = 2.5
+      }
+      s.body.rotation.x = 0
+    }
+    s.root.position.copy(at(s.angle, 10.6))
+    // Läuft in Laufrichtung des Rundgangs (zu kleiner werdenden Winkeln) – das Gesicht zeigt nach vorn.
+    s.root.rotation.y = facingOutward(s.angle) - Math.PI / 2
+    s.body.position.y = Math.abs(Math.sin(s.hop * Math.PI)) * 0.1
+  }
+
   function withMug() {
     const mug = new THREE.Mesh(mugGeometry, solidMaterial)
     mug.scale.setScalar(1.4)
@@ -890,17 +975,25 @@ export function createMarket(options: MarketOptions): Market {
     /** Wird gerade betrachtet – dann wedelt der Schwanz aufgeregt. */
     excited: boolean
   }
-  const marketCat = (coat: CatCoat, phase: number, scale: number): MarketCat => {
-    const parts = buildBalconyCat(coat)
+  const marketCat = (coat: CatCoat, phase: number, scale: number, freePaw = false): MarketCat & { body: THREE.Group; paw: THREE.Group | null } => {
+    const parts = buildBalconyCat(coat, { freePaw })
     geometries.push(parts.body, parts.tail)
     const tail = new THREE.Mesh(parts.tail, solidMaterial)
     tail.position.copy(parts.tailBase)
     const body = new THREE.Group()
     body.add(new THREE.Mesh(parts.body, solidMaterial), tail)
+    let paw: THREE.Group | null = null
+    if (parts.paw && parts.pawBase) {
+      geometries.push(parts.paw)
+      paw = new THREE.Group()
+      paw.position.copy(parts.pawBase)
+      paw.add(new THREE.Mesh(parts.paw, solidMaterial))
+      body.add(paw)
+    }
     body.scale.setScalar(scale)
     const root = new THREE.Group()
     root.add(body)
-    return { root, tail, phase, excited: false }
+    return { root, tail, phase, excited: false, body, paw }
   }
 
   // Graue Katze auf ihrem Kissen auf der Theke der Erzgebirge-Bude
@@ -916,9 +1009,11 @@ export function createMarket(options: MarketOptions): Market {
   group.add(counterCatHolder)
 
   // Schwarz-weiße Katze hat sich in die mittlere Kugelkiste der Sternenbude gesetzt – wie Katzen eben sind.
-  const boxCat = marketCat(TUXEDO_COAT, 2.3, 1.35)
+  const boxCat = marketCat(TUXEDO_COAT, 2.3, 1.35, true)
   boxCat.root.position.set(0.05, STALL.counter + 0.13, STALL.depth / 2 + 0.11)
-  boxCat.root.rotation.y = -0.2
+  // Seitlich zum Betrachter (etwas zu uns gedreht): Man sieht sie im Profil nach der Kugel angeln –
+  // mit der freien Pfote auf unserer Seite.
+  boxCat.root.rotation.y = -1.2
   const boxCatHit = hitbox(0.8, 0.85, 1.4)
   boxCatHit.position.z = 0.45
   boxCat.root.add(boxCatHit)
@@ -926,6 +1021,75 @@ export function createMarket(options: MarketOptions): Market {
   boxCatHolder.add(boxCat.root)
   group.add(boxCatHolder)
   const cats = [counterCat, boxCat]
+
+  // Vor ihr baumelt eine Kugel an einem langen Faden vom Vordach – und sie kann nicht widerstehen.
+  // Die Kugel ist ein Pendel (Winkel um x und z), die Katze haut ab und zu mit der Pfote danach.
+  // (In ihrer Lage: Sie schaut nach +z, die Kugel hängt vor ihr ein Stück über Kopfhöhe der Pfote.)
+  const toy = { pivot: new THREE.Group(), swingX: 0, swingZ: 0, speedX: 0, speedZ: 0, length: 0.8, next: 1.5, swat: -1, gaze: 0 }
+  {
+    toy.pivot.position.set(0.06, 0.55 + toy.length, 0.24)
+    const ball = createBuilders('katzenkugel')
+    ball.solid.box(0, -toy.length / 2, 0, 0.008, toy.length, 0.008, col('#d8c8a0'))
+    ball.solid.cylinder(0, -toy.length + 0.075, 0, 0.02, 0.02, 0.03, 6, col(GOLD))
+    ball.solid.sphere(0, -toy.length, 0, 0.068, 0.068, 0.068, col('#c4463c'))
+    ball.solid.sphere(-0.024, -toy.length + 0.024, 0.05, 0.012, 0.012, 0.007, col('#ffffff'))
+    toy.pivot.add(...toMeshesOf(ball))
+    boxCat.root.add(toy.pivot)
+  }
+  /**
+   * Die Katze spielt: Sie richtet sich auf, streckt eine Pfote nach oben zur Kugel und tapst
+   * zwei, drei Mal dagegen – die Kugel schwingt weg und zurück, der Blick folgt ihr.
+   */
+  const updateCatToy = (dt: number) => {
+    // Pendel mit etwas Dämpfung
+    const stiffness = 9.8 / toy.length
+    for (const axis of ['X', 'Z'] as const) {
+      const angle = `swing${axis}` as const
+      const speed = `speed${axis}` as const
+      toy[speed] += (-stiffness * toy[angle] - 0.9 * toy[speed]) * dt
+      toy[angle] += toy[speed] * dt
+    }
+    toy.pivot.rotation.set(toy.swingX, 0, toy.swingZ)
+
+    // Wann gehauen wird: öfter, wenn man sie gerade betrachtet
+    toy.next -= dt
+    if (toy.next <= 0 && toy.swat < 0) {
+      toy.swat = 0
+      toy.next = boxCat.excited ? 1.4 + Math.random() * 1.2 : 2.6 + Math.random() * 3
+    }
+    let raise = 0
+    let swipe = 0
+    if (toy.swat >= 0) {
+      toy.swat += dt
+      const s = toy.swat
+      // 0 … 0,3 s: Pfote hoch, dann bis 1,2 s ein paar Hiebe, danach wieder runter
+      raise = s < 0.3 ? s / 0.3 : s < 1.2 ? 1 : Math.max(0, 1 - (s - 1.2) / 0.35)
+      if (s > 0.3 && s < 1.2) {
+        const phase = (s - 0.3) * 9
+        swipe = Math.sin(phase)
+        // Ganz oben trifft die Pfote die Kugel und stupst sie von sich weg.
+        const before = Math.sin(phase - dt * 9)
+        if (before < 0.95 && swipe >= 0.95) {
+          toy.speedX -= 1.3 + Math.random() * 0.7
+          toy.speedZ += (Math.random() - 0.5) * 0.8
+        }
+      }
+      if (s > 1.6) toy.swat = -1
+    }
+    const paw = boxCat.paw
+    if (paw) {
+      // Hoch und nach vorn gestreckt, beim Tapsen ein Stück auf und ab
+      paw.rotation.x = -(2.45 + swipe * 0.25) * raise
+      paw.rotation.z = 0
+      // Katzen machen sich lang: Das Bein streckt sich, wenn sie nach oben angeln.
+      paw.scale.y = 1 + 0.55 * raise
+    }
+    // Sie richtet sich auf und lehnt sich etwas zurück; der Blick folgt der schwingenden Kugel.
+    toy.gaze += (-toy.swingX * 0.6 - toy.gaze) * (1 - Math.exp(-dt * 6))
+    boxCat.body.rotation.x = -0.18 * raise + toy.gaze * 0.3
+    boxCat.body.rotation.y = toy.swingZ * 0.4
+    boxCat.body.position.y = 0.04 * raise
+  }
 
   const squirrelGeometry = buildSquirrel()
   geometries.push(squirrelGeometry)
@@ -1026,7 +1190,7 @@ export function createMarket(options: MarketOptions): Market {
   catTail.position.copy(catParts.tailBase)
   cat.add(new THREE.Mesh(catParts.body, solidMaterial), catTail)
   cat.scale.setScalar(1.6)
-  const catRoot = place(new THREE.Group(), deg(349), 3.95)
+  const catRoot = place(new THREE.Group(), deg(349), CAT_GIFT_RADIUS)
   catRoot.position.y = 0.43
   catRoot.add(cat, hitbox(0.8, 0.9, 0.7))
   catRoot.visible = false
@@ -1078,6 +1242,7 @@ export function createMarket(options: MarketOptions): Market {
     for (const material of [glowMaterial, haloMaterial]) material.uniforms.uPower.value = power
     const open = power > 0.4
     for (const walker of strollers) walker.root.visible = open
+    cocoaSquirrel.root.visible = open
     for (const resident of residents) resident.visible = open
   }
   applyPower()
@@ -1107,7 +1272,7 @@ export function createMarket(options: MarketOptions): Market {
 
   return {
     group,
-    update(dt) {
+    update(dt, viewer) {
       const t = time.value
       if (power !== targetPower) {
         power = targetPower > power ? Math.min(targetPower, power + dt * 0.45) : Math.max(targetPower, power - dt * 0.8)
@@ -1115,11 +1280,28 @@ export function createMarket(options: MarketOptions): Market {
       }
       carousel.update(dt, t, power)
       wheel.update(dt, t, power)
+      // Ein- und Aussteigen: die Kamera gleitet in die Gondel bzw. wieder hinaus.
+      for (const state of [ride, trainRide, carouselRide]) {
+        state.blend = THREE.MathUtils.clamp(state.blend + (state.on ? dt : -dt) / 1.6, 0, 1)
+      }
       train.update(dt, t, power)
       stand.update(t)
       if (power > 0.4) {
         updateStrollers(dt, t)
         updateResidents(dt, t)
+        updateCocoaSquirrel(dt, t)
+        updateCatToy(dt)
+      }
+      for (const elf of elves) {
+        if (elf.greets && viewer) {
+          elf.rig.root.getWorldPosition(elfWorld)
+          const near = elfWorld.distanceTo(viewer) < 8.5
+          if (near && elf.since < 0) elf.since = t
+          if (!near) elf.since = -1
+          // Kurz winken, wenn man ankommt – dann wieder an die Arbeit.
+          elf.rig.waving = near && t - elf.since < 2.6
+        }
+        elf.rig.update(t, viewer)
       }
       sellers.forEach((seller, index) => {
         seller.rotation.y = Math.sin(t * 0.45 + index * 1.7) * 0.35
@@ -1144,6 +1326,7 @@ export function createMarket(options: MarketOptions): Market {
       }
       if (moonman.visible) moonman.rotation.y = Math.sin(t * 0.8) * 0.5
       if (herd?.group.visible) herd.update(dt)
+      for (const deer of forestDeer) deer.update(dt)
     },
     setOpen(open, immediate) {
       targetPower = open ? 1 : 0
@@ -1216,12 +1399,20 @@ export function createMarket(options: MarketOptions): Market {
         object: stand.group,
         view: inspectView(at(SPOTS.gluehwein.angle, SPOTS.gluehwein.radius + 0.4, 1.7), SPOTS.gluehwein.angle, 5.2, 0.1),
       })
+      const carouselView = inspectView(at(SPOTS.carousel.angle, SPOTS.carousel.radius, 2.2), SPOTS.carousel.angle, 6.4, 0.4, 44)
       list.push({
         id: 'market-carousel',
         label: 'Kinderkarussell – hui!',
         object: carousel.group,
-        view: inspectView(at(SPOTS.carousel.angle, SPOTS.carousel.radius, 2.2), SPOTS.carousel.angle, 6.4, 0.4, 44),
-        focus: (on) => on && carousel.boost(),
+        view: (out) => {
+          carouselView(out)
+          blendRide(out, carouselRide, (position, target) => carousel.rideView?.(position, target), 64)
+        },
+        focus: (on) => {
+          if (on) carousel.boost()
+          else carouselRide.on = false
+        },
+        actions: () => rideButtons(carouselRide),
       })
       const stallLabels = { lebkuchen: 'Lebkuchenbude', stars: 'Sterne & Kugeln', oreMountains: 'Erzgebirge-Bude' } as const
       ;(['lebkuchen', 'stars', 'oreMountains'] as const).forEach((key, index) => {
@@ -1247,16 +1438,31 @@ export function createMarket(options: MarketOptions): Market {
       })
       list.push({
         id: 'market-wheel',
-        label: 'Riesenrad',
+        label: ride.on ? 'Riesenrad – hoch über dem Markt' : 'Riesenrad',
         object: wheel.group,
         view: (out) => {
+          // Vor dem Rad stehen …
           const hub = at(SPOTS.wheel.angle, SPOTS.wheel.radius, 7.4)
-          out.target.copy(hub)
           const toward = at(SPOTS.wheel.angle, SPOTS.wheel.radius - 15, 3.4)
+          out.target.copy(hub)
           out.position.copy(toward)
           out.fov = 58
+          if (ride.blend <= 0) return
+          // … oder in der Gondel sitzen und über den Markt zum Baum schauen.
+          wheel.seat(RIDE_GONDOLA, ridePosition)
+          rideTarget.set(center.x, 3.2, center.z)
+          const blend = THREE.MathUtils.smootherstep(ride.blend, 0, 1)
+          out.position.lerp(ridePosition, blend)
+          out.target.lerp(rideTarget, blend)
+          out.fov += (62 - out.fov) * blend
         },
-        focus: (on) => on && wheel.boost(),
+        focus: (on) => {
+          if (!on) ride.on = false
+        },
+        actions: () =>
+          ride.on
+            ? [{ id: 'leave', label: 'Aussteigen', run: () => (ride.on = false) }]
+            : [{ id: 'ride', label: 'Mitfahren', run: () => (ride.on = true) }],
       })
       list.push({
         id: 'market-train',
@@ -1266,15 +1472,24 @@ export function createMarket(options: MarketOptions): Market {
           out.target.set(center.x + from.x * TRACK_RADIUS, 0.55, center.z + from.z * TRACK_RADIUS)
           out.position.set(center.x + from.x * 8.6, 2.0, center.z + from.z * 8.6)
           out.fov = 48
+          blendRide(out, trainRide, (position, target) => train.rideView?.(position, target), 66)
         },
-        focus: (on) => on && train.boost(),
+        focus: (on) => {
+          if (on) train.boost()
+          else trainRide.on = false
+        },
+        actions: () =>
+          trainRide.on
+            ? [{ id: 'whistle', label: 'Volle Fahrt!', run: () => train.boost() }, ...rideButtons(trainRide)]
+            : rideButtons(trainRide),
       })
       /** Nah heran an ein Tier: von außen auf Augenhöhe, `lift` über seinem Fuß. */
-      const critterView = (object: THREE.Object3D, angle: () => number, lift: number, distance: number, fov = 36) => (out: MarketView) => {
+      /** `side`: −1 = vom Rundweg aus (Tiere an den Buden), 1 = von außen (das Eichhörnchen im Baum). */
+      const critterView = (object: THREE.Object3D, angle: () => number, lift: number, distance: number, fov = 36, side = -1) => (out: MarketView) => {
         object.getWorldPosition(out.target)
         out.target.y += lift
         const { x, z } = outward(angle())
-        out.position.set(out.target.x - x * distance, out.target.y + 0.45, out.target.z - z * distance)
+        out.position.set(out.target.x + side * x * distance, out.target.y + 0.45, out.target.z + side * z * distance)
         out.fov = fov
       }
       const excite = (cat: MarketCat) => (on: boolean) => {
@@ -1304,7 +1519,7 @@ export function createMarket(options: MarketOptions): Market {
         id: 'market-squirrel-hopper',
         label: 'Eichhörnchen im Weihnachtsbaum',
         object: hopperRoot,
-        view: critterView(hopperRoot, () => hopper.angle, 0.3, 2.6, 40),
+        view: critterView(hopperRoot, () => hopper.angle, 0.3, 2.6, 40, 1),
         // Es sitzt im Baum – wer es antippt, streift fast immer zuerst die Tippfläche des Baums.
         pickBonus: 2,
         focus: (on) => {
@@ -1316,7 +1531,7 @@ export function createMarket(options: MarketOptions): Market {
           id: 'market-cat',
           label: 'Katze auf den Geschenken',
           object: catRoot,
-          view: inspectView(at(deg(349), 3.95, 0.8), deg(349), 2.6, 0.25, 40, 1),
+          view: inspectView(at(deg(349), CAT_GIFT_RADIUS, 0.8), deg(349), 2.6, 0.25, 40, 1),
         })
       }
       if (carousel.squirrel.visible) {
@@ -1382,6 +1597,7 @@ export function createMarket(options: MarketOptions): Market {
     repaintText: signs.repaint,
     dispose() {
       herd?.dispose()
+      for (const deer of forestDeer) deer.dispose()
       stand.dispose()
       carousel.dispose()
       wheel.dispose()

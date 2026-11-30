@@ -62,10 +62,11 @@ export class ChimneyScene {
     // Die Öffnung: ein rußschwarzer Schacht, in den man hineinfällt (innen sichtbar).
     const soot = new THREE.MeshBasicMaterial({ color: '#141010', side: THREE.BackSide, fog: false })
     const shaft = new THREE.Mesh(new THREE.BoxGeometry(0.4, 4, 0.4), soot)
-    shaft.position.set(this.chimney.x, this.chimney.y - 0.09 - 2, this.chimney.z)
+    // Der Rauch steigt 0,3 m über dem Schornstein auf, der Rand der Öffnung liegt 0,21 m tiefer.
+    shaft.position.set(this.chimney.x, this.chimney.y - 0.21 - 2, this.chimney.z)
     const hole = new THREE.Mesh(new THREE.PlaneGeometry(0.4, 0.4), new THREE.MeshBasicMaterial({ color: '#1a1412', fog: false }))
     hole.rotation.x = -Math.PI / 2
-    hole.position.set(this.chimney.x, this.chimney.y - 0.085, this.chimney.z)
+    hole.position.set(this.chimney.x, this.chimney.y - 0.205, this.chimney.z)
     scene.add(shaft, hole)
 
     // Ein paar Rauchwölkchen steigen auf – man fliegt mitten hindurch.

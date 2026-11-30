@@ -51,8 +51,11 @@ function SnowGlobe({ percent }: { percent: number }) {
   )
 }
 
-/** Zeigt, mit welcher Wahrscheinlichkeit es heute am Ort des Kalenders (oder am eigenen Standort) schneit. */
-export function SnowOMeter() {
+/**
+ * Zeigt, mit welcher Wahrscheinlichkeit es heute am Ort des Kalenders (oder am eigenen Standort) schneit.
+ * `myLocation={false}` blendet den eigenen Standort aus – beim Einrichten zählt nur der gewählte Ort.
+ */
+export function SnowOMeter({ myLocation = true }: { myLocation?: boolean } = {}) {
   const snow = useStore((state) => state.snow)
   const usingMyLocation = useStore((state) => state.usingMyLocation)
   const [locating, setLocating] = useState(false)
@@ -111,7 +114,7 @@ export function SnowOMeter() {
             ) : (
               <p className="snow__verdict">Der Wetterfrosch meldet sich gerade nicht. Schau später noch einmal vorbei.</p>
             )}
-            {usingMyLocation ? (
+            {!myLocation ? null : usingMyLocation ? (
               <button type="button" className="link" onClick={forgetMyLocation}>
                 Wieder den Ort des Kalenders zeigen
               </button>

@@ -60,6 +60,17 @@ export interface AppState {
   moonDate: string | null
   /** Lichterketten, Laternen und Stern leuchten, auch ohne gelöstes Haus 3 (z. B. beim Einrichten). */
   festiveLights: boolean
+  /** Name auf dem Straßenschild beim Einrichten – sonst steht dort der Name aus dem Kalender. */
+  signName: string | null
+  /**
+   * Erster Besuch: erst die Fahrt aus dem Wald in die Straße ('arriving'), dann die Begrüßung
+   * ('card'). null, wenn nichts davon (mehr) ansteht.
+   */
+  welcome: 'arriving' | 'card' | null
+  /** Die Begrüßung wurde in dieser Sitzung gezeigt – ihr Gruß steht dann nicht noch einmal über der Straße. */
+  welcomeShown: boolean
+  /** Die Kamera fährt gerade durch die Tür – jetzt schwillt das helle Licht an. */
+  doorFlash: boolean
 
   phase: Phase
   /** Haus (oder Tor), vor dessen Eingang die Kamera steht. */
@@ -83,10 +94,14 @@ export interface AppState {
   sceneFailed: boolean
   /** Name des Easter Eggs, auf das die Kamera gerade zoomt – sonst null. */
   inspecting: string | null
+  /** Knöpfe des herangeholten Dings (z. B. „Schneller drehen“ am Riesenrad). */
+  inspectActions: { id: string; label: string }[]
   /** Auf dem Weihnachtsmarkt: die Bude, vor der man gerade steht – sonst null. */
   marketSpot: string | null
   /** Schon einmal über den Markt gebummelt? Dann braucht es keinen Hinweis mehr. */
   marketStrolled: boolean
+  /** Auf dem Markt: Steht gerade der Baum im Bild (true) oder eine Bude? */
+  marketTowardTree: boolean
 }
 
 export const useStore = create<AppState>()(() => ({
@@ -103,6 +118,10 @@ export const useStore = create<AppState>()(() => ({
   snow: null,
   moonDate: null,
   festiveLights: false,
+  signName: null,
+  welcome: null,
+  welcomeShown: false,
+  doorFlash: false,
   phase: 'street',
   focusedDay: null,
   insideDay: null,
@@ -115,8 +134,10 @@ export const useStore = create<AppState>()(() => ({
   look: 0,
   sceneFailed: false,
   inspecting: null,
+  inspectActions: [],
   marketSpot: null,
   marketStrolled: false,
+  marketTowardTree: true,
 }))
 
 type CalendarSlice = Pick<AppState, 'unlockedDays' | 'progress'> & { mode?: CalendarMode }

@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import { createRandom, hashSeed } from '../lib/rng.ts'
 import { Builder } from './batch.ts'
-import { buildStandingElf } from './elf.ts'
+import { createElf } from './elf.ts'
 import { createGlowMaterial } from './materials.ts'
 import type { TimeUniform } from './materials.ts'
 import { BULB_COLORS, PINE, SNOW, WOOD, WOOD_DARK, col } from './palette.ts'
@@ -179,7 +179,7 @@ const BARTENDER = new THREE.Vector3(0.62, 0.32, -1.0)
 function createBartender(solidMaterial: THREE.Material) {
   const crate = new Builder()
   crate.box(0, 0.16, 0, 0.6, 0.32, 0.5, col(WOOD_DARK))
-  const elfGeometry = buildStandingElf(1)
+  const elf = createElf(1, solidMaterial)
   const apron = new Builder()
   apron.box(0, 0.58, 0.215, 0.32, 0.36, 0.03, col('#fff6ea'), { x: -0.08 })
   apron.box(0, 0.79, 0.19, 0.16, 0.08, 0.02, col('#fff6ea'))
@@ -194,7 +194,7 @@ function createBartender(solidMaterial: THREE.Material) {
   const body = new THREE.Group()
   body.position.y = 0.32
   body.scale.setScalar(0.9)
-  body.add(new THREE.Mesh(elfGeometry, solidMaterial), new THREE.Mesh(apron.batch.build('lit'), solidMaterial))
+  body.add(elf.root, new THREE.Mesh(apron.batch.build('lit'), solidMaterial))
   group.add(body)
 
   // Die Kelle hängt im Topf; ihr Stiel zeigt schräg zum Wichtel.
@@ -217,6 +217,7 @@ function createBartender(solidMaterial: THREE.Material) {
       // Ab und zu ein fröhlicher Hüpfer
       const hop = Math.max(0, Math.sin(time * 0.9)) ** 12
       body.position.y = 0.32 + hop * 0.12
+      elf.update(time)
     },
   }
 }
@@ -263,7 +264,11 @@ export function createGluehweinStand(
     dispose() {
       if (bartender) {
         for (const object of bartender.objects) {
-          object.traverse((child) => (child as THREE.Mesh).geometry?.dispose())
+          object.traverse((child) => {
+            // Die Wichtel-Teile teilen sich alle Wichtel – die bleiben.
+            const geometry = (child as THREE.Mesh).geometry
+            if (geometry && !geometry.userData.shared) geometry.dispose()
+          })
         }
       }
       for (const geometry of [solid, glow, halo, signGeometry]) geometry.dispose()

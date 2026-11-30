@@ -6,8 +6,8 @@ import { Builder } from './batch.ts'
 import { GARAGE_AFTER_DAY } from './houseSpec.ts'
 import type { StreetLayout } from './houseSpec.ts'
 import { GARAGE, addGarage } from './garage.ts'
-import { addForestRoad, clearOfForestRoad, forestGround, forestRoadLanterns, forestRoadTrees } from './forestRoad.ts'
-import { FERRIS_WHEEL, MARKET_CLEARING, outward } from './marketLayout.ts'
+import { HILLSIDE, addForestRoad, clearOfForestRoad, forestGround, forestRoadLanterns, forestRoadTrees } from './forestRoad.ts'
+import { FERRIS_WHEEL, FOREST_DEER, FOREST_DEER_CLEARING, MARKET_CLEARING, outward } from './marketLayout.ts'
 import { createGlowMaterial } from './materials.ts'
 import type { TimeUniform } from './materials.ts'
 import { BERRY, BULB_COLORS, GOLD, IRON, PINE, SNOW, SNOW_GROUND, WOOD, WOOD_DARK, col } from './palette.ts'
@@ -50,12 +50,27 @@ function addGround(builders: Builders, layout: StreetLayout): void {
   const roadMiddle = (roadEnd + ROAD_START_X) / 2
 
   // Boden-Schnee: Taut er (Schneekugel, Haus 22), kommt darunter Gras zum Vorschein.
-  solid.quad(roadMiddle, 0, 15, roadLength + 500, 460, col(SNOW_GROUND), FLAT)
+  // Links vom Anfang der Straße liegt der Waldhang (siehe `addForestRoad`) – dort keine zweite
+  // flache Schneedecke darunter, sonst flimmern beide, wo der Hang kaum ansteigt. Rings um den
+  // Hang (seitlich und weit dahinter) geht es flach weiter.
+  const groundLeft = roadMiddle - (roadLength + 500) / 2
+  const groundRight = roadMiddle + (roadLength + 500) / 2
+  const groundNear = 15 - 230
+  const groundFar = 15 + 230
+  const flatGround = (x0: number, x1: number, z0: number, z1: number) =>
+    solid.quad((x0 + x1) / 2, 0, (z0 + z1) / 2, x1 - x0, z1 - z0, col(SNOW_GROUND), FLAT)
+  flatGround(HILLSIDE.startX, groundRight, groundNear, groundFar)
+  flatGround(groundLeft, HILLSIDE.startX, groundNear, HILLSIDE.minZ)
+  flatGround(groundLeft, HILLSIDE.startX, HILLSIDE.maxZ, groundFar)
+  flatGround(groundLeft, HILLSIDE.endX, HILLSIDE.minZ, HILLSIDE.maxZ)
   solid.quad(roadMiddle, 0.02, (SIDEWALK_Z + KERB_Z) / 2, roadLength, KERB_Z - SIDEWALK_Z, col('#e4e9f8'), FLAT)
-  solid.quad(roadMiddle, 0.012, ROAD_CENTER_Z, roadLength, ROAD_WIDTH, road, FLAT)
+  // Fahrbahn und Fahrspuren reichen ein Stück unter den Anfang der Waldstraße – deren erste Kante
+  // steht leicht schräg, sonst bliebe dort ein schmaler Keil ohne Fahrbahn.
+  const overlap = 0.6
+  solid.quad(roadMiddle - overlap / 2, 0.012, ROAD_CENTER_Z, roadLength + overlap, ROAD_WIDTH, road, FLAT)
   for (const z of [KERB_Z, KERB_Z + ROAD_WIDTH]) solid.box(roadMiddle, 0.04, z, roadLength, 0.1, 0.16, kerb)
   for (const z of [ROAD_CENTER_Z - 0.8, ROAD_CENTER_Z + 0.8]) {
-    solid.quad(roadMiddle, 0.022, z, roadLength, 0.24, col('#bcc5df'), FLAT)
+    solid.quad(roadMiddle - overlap / 2, 0.022, z, roadLength + overlap, 0.24, col('#bcc5df'), FLAT)
   }
   solid.disc(layout.treeX, 0.016, TREE_Z, PLAZA_RADIUS, road, { segments: 36, rotation: FLAT })
 
@@ -78,7 +93,18 @@ function addGround(builders: Builders, layout: StreetLayout): void {
   }
 }
 
-export function addStreetLantern({ solid, glow, halo, rnd }: Builders, x: number, z: number, y = 0): void {
+/**
+ * Straßenlaterne bei (x, z), Fuß in Höhe `y`. Ihr Lichtkegel auf dem Boden folgt dem Gelände
+ * (`ground`, standardmäßig der Waldboden): Am Hang legt er sich schräg darauf – sonst schnitte die
+ * flache Fläche durch den Boden und es blieben nur dünne helle Striche.
+ */
+export function addStreetLantern(
+  { solid, glow, halo, rnd }: Builders,
+  x: number,
+  z: number,
+  y = 0,
+  ground: (x: number, z: number) => number = forestGround,
+): void {
   const iron = col(IRON)
   const warm = col(LANTERN_LIGHT)
   // Laternen gehen – wie die Lichterketten – erst nach Haus 3 an.
@@ -91,7 +117,15 @@ export function addStreetLantern({ solid, glow, halo, rnd }: Builders, x: number
   solid.sphere(x, y + 3.8, z, 0.05, 0.06, 0.05, iron)
 
   halo.billboard(x, y + 3.3, z, 3.8, 3.8, haloOf(warm, 0.5), light)
-  halo.quad(x, y + 0.06, z + 0.4, 7.5, 6.2, haloOf(warm, 0.3), FLAT, light)
+  // Neigung des Bodens unter dem Lichtkegel (auf der Ebene: flach wie immer)
+  const cz = z + 0.4
+  const step = 1.5
+  const slopeX = (ground(x + step, cz) - ground(x - step, cz)) / (2 * step)
+  const slopeZ = (ground(x, cz + step) - ground(x, cz - step)) / (2 * step)
+  const normal = new THREE.Vector3(-slopeX, 1, -slopeZ).normalize()
+  const tilt = new THREE.Euler().setFromQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), normal))
+  const lift = Math.abs(slopeX) + Math.abs(slopeZ) > 1e-4 ? 0.12 : 0.06
+  halo.quad(x, Math.max(y, ground(x, cz)) + lift, cz, 7.5, 6.2, haloOf(warm, 0.3), { x: tilt.x, y: tilt.y, z: tilt.z }, light)
 }
 
 /** Wo entlang der Häuserzeile Laternen stehen (x, alle bei z = STREET_LANTERN_Z) – nur in jeder zweiten Lücke. */
@@ -114,7 +148,7 @@ function addLanterns(builders: Builders, layout: StreetLayout): void {
   // (Die äußeren stehen knapp außerhalb des Rundwegs; bei 330° ließen sie den Weg zum Riesenrad frei.)
   for (const degrees of [20, 160, 200, 250, 290, 330]) {
     const angle = (degrees * Math.PI) / 180
-    const radius = degrees === 160 || degrees === 200 ? PLAZA_RADIUS - 1.6 : 13.3
+    const radius = degrees === 160 || degrees === 200 ? PLAZA_RADIUS - 1.6 : 13.8
     addStreetLantern(builders, layout.treeX + Math.cos(angle) * radius, TREE_Z + Math.sin(angle) * radius)
   }
 }
@@ -249,6 +283,8 @@ interface ForestTree {
   z: number
   height: number
   afterHouse?: number
+  /** Steht bewusst am Rand der Marktlichtung (am Ende der Hecke) – nicht wegräumen. */
+  keep?: boolean
 }
 
 function createForest(
@@ -306,6 +342,34 @@ function createForest(
   }
   // Entlang der Waldstraße am Anfang (mit eigenem Zufall, damit der übrige Wald bleibt, wie er war)
   trees.push(...roadside)
+  // Die Hecken neben dem Tor enden nicht im Freien, sondern verschwinden zwischen Tannen.
+  // (Eigener Zufall, damit der übrige Wald bleibt, wie er war. Die Hecke läuft vom Tor aus in z.)
+  {
+    const hedgeRnd = createRandom(hashSeed('heckenende'))
+    for (const [end, direction] of [
+      [ROAD_CENTER_Z - 13.5, -1],
+      [ROAD_CENTER_Z + 26, 1],
+    ] as const) {
+      // Eine große Tanne direkt über dem Ende, drumherum ein kleiner Hain – zur Straßenseite hin
+      trees.push({ x: layout.gateX - 0.4, z: end + direction * 0.6, height: hedgeRnd.range(6, 7.5), keep: true })
+      for (let i = 0; i < 9; i++) {
+        trees.push({
+          x: layout.gateX - hedgeRnd.range(0.8, 6.5),
+          z: end + direction * hedgeRnd.range(-2.2, 5.5),
+          height: hedgeRnd.range(4.2, 7.5),
+          keep: true,
+        })
+      }
+      for (let i = 0; i < 4; i++) {
+        trees.push({
+          x: layout.gateX + hedgeRnd.range(-0.5, 1.5),
+          z: end + direction * hedgeRnd.range(1.6, 6),
+          height: hedgeRnd.range(4.5, 7),
+          keep: true,
+        })
+      }
+    }
+  }
 
   const forest = new THREE.InstancedMesh(createFirGeometry(rnd), material, trees.length)
   const matrix = new THREE.Matrix4()
@@ -339,7 +403,7 @@ function createForest(
     // Den Baum direkt am linken Torpfeiler auslassen; die übrigen Bäume behalten ihre Zufallswerte.
     if (Math.abs(tree.x - layout.gateX) < 2 && tree.z > 0 && tree.z < ROAD_CENTER_Z - 1) return
     // Auf der Lichtung rund um den großen Baum steht der Weihnachtsmarkt.
-    if (Math.hypot(tree.x - layout.treeX, tree.z - TREE_Z) < MARKET_CLEARING) return
+    if (!tree.keep && Math.hypot(tree.x - layout.treeX, tree.z - TREE_Z) < MARKET_CLEARING) return
     // Das Riesenrad steht auf einer eigenen Lichtung.
     const wheel = outward(FERRIS_WHEEL.angle)
     if (
@@ -347,6 +411,13 @@ function createForest(
         tree.x - (layout.treeX + wheel.x * FERRIS_WHEEL.radius),
         tree.z - (TREE_Z + wheel.z * FERRIS_WHEEL.radius),
       ) < FERRIS_WHEEL.clearing
+    ) return
+    // Kleine Lichtungen für die Rentiere im Wald rund um den Markt
+    if (
+      FOREST_DEER.some((spot) => {
+        const dir = outward(spot.angle)
+        return Math.hypot(tree.x - (layout.treeX + dir.x * spot.radius), tree.z - (TREE_Z + dir.z * spot.radius)) < FOREST_DEER_CLEARING
+      })
     ) return
     // Auf der Waldstraße wächst nichts.
     if (!clearOfForestRoad(tree.x, tree.z, tree.height)) return
@@ -383,6 +454,8 @@ export interface Environment {
   setHalfpipeClearing(open: boolean): void
   /** Beschriftungen neu zeichnen, sobald die Schrift geladen ist. */
   repaintText(): void
+  /** Name über „Weihnachtsstraße“ auf dem Schild am Anfang (z. B. „Mias“) – null = ohne. */
+  setSignOwner(owner: string | null): void
   dispose(): void
 }
 
@@ -449,6 +522,7 @@ export function createEnvironment(
     halfpipeSite,
     setHalfpipeClearing,
     repaintText: sign.repaint,
+    setSignOwner: sign.setOwner,
     dispose() {
       forest.dispose()
       for (const mesh of meshes) mesh.geometry.dispose()

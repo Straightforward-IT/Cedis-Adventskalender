@@ -1,6 +1,6 @@
 import { TOTAL_DAYS, formatDay, sleepsUntil } from '../lib/calendar.ts'
 import { GATE_DAY, TREE_PLACE, isGate, placeName, placeTitle } from '../lib/places.ts'
-import { stopInspecting, toggleLook, visitHouse } from '../state/flow.ts'
+import { runInspectAction, stopInspecting, toggleLook, toggleMarketView, visitHouse, visitTree } from '../state/flow.ts'
 import { houseStatus, useStore } from '../state/store.ts'
 import type { HouseStatus } from '../state/store.ts'
 import { SnowOMeter } from './SnowOMeter.tsx'
@@ -43,8 +43,12 @@ function ProgressStrip() {
   const mode = useStore((state) => state.mode)
   const place = useStore((state) => state.place)
 
+  const gateOpen = houseStatus({ unlockedDays, progress, mode }, GATE_DAY) === 'completed'
+  const atMarket = place === TREE_PLACE
+
   return (
     <nav className="strip" aria-label="Häuser und Tor der Weihnachtsstraße">
+      <div className="strip__street">
       {DAYS.map((day) => {
         const status = houseStatus({ unlockedDays, progress, mode }, day)
         const near = day === place
@@ -64,6 +68,20 @@ function ProgressStrip() {
           </button>
         )
       })}
+      </div>
+      {/* Eigene Zone hinter dem Tor: der Weihnachtsmarkt rund um den Baum */}
+      <button
+        type="button"
+        className="strip__market"
+        data-near={atMarket}
+        data-open={gateOpen}
+        disabled={!gateOpen}
+        aria-label={gateOpen ? 'Weihnachtsmarkt am Baum' : 'Weihnachtsmarkt – öffnet sich mit dem Tor'}
+        aria-current={atMarket ? 'location' : undefined}
+        onClick={visitTree}
+      >
+        <IconTree />
+      </button>
     </nav>
   )
 }
@@ -84,9 +102,15 @@ function SquirrelCount() {
 /** Alles, was über der Straße liegt: Titel, Schnee-o-Meter, Fortschritt und Blickwechsel. */
 export function Hud() {
   const visible = useStore(
-    (state) => state.phase === 'street' && state.focusedDay === null && state.modal === null && state.inspecting === null,
+    (state) =>
+      state.phase === 'street' &&
+      state.focusedDay === null &&
+      state.modal === null &&
+      state.inspecting === null &&
+      state.welcome === null,
   )
   const inspecting = useStore((state) => state.inspecting)
+  const inspectActions = useStore((state) => state.inspectActions)
   const today = useStore((state) => state.today)
   const calendarYear = useStore((state) => state.calendarYear)
   const unlockedDays = useStore((state) => state.unlockedDays)
@@ -96,8 +120,11 @@ export function Hud() {
   const sceneFailed = useStore((state) => state.sceneFailed)
   const recipientName = useStore((state) => state.calendar?.recipientName ?? '')
   const greeting = useStore((state) => state.calendar?.greeting ?? '')
+  // Der Gruß stand schon in der Begrüßung – nicht noch einmal über der Straße.
+  const welcomeShown = useStore((state) => state.welcomeShown)
   const marketSpot = useStore((state) => state.marketSpot)
   const marketStrolled = useStore((state) => state.marketStrolled)
+  const marketTowardTree = useStore((state) => state.marketTowardTree)
   const todaysHouse = adventDay(today, calendarYear) === null ? null : unlockedDays
 
   // Am Tor schaut die Kamera ohnehin zum Baum – dort dreht der Knopf den Blick zurück zur Straße.
@@ -110,6 +137,15 @@ export function Hud() {
     {inspecting && (
       <div className="inspect" role="status">
         <span className="inspect__label">{inspecting}</span>
+        {inspectActions.length > 0 && (
+          <div className="inspect__actions">
+            {inspectActions.map((action) => (
+              <button key={action.id} type="button" className="chip chip--action" onClick={() => runInspectAction(action.id)}>
+                {action.label}
+              </button>
+            ))}
+          </div>
+        )}
         <button type="button" className="chip" onClick={stopInspecting}>
           {place === TREE_PLACE ? '← Zurück zum Markt' : '← Zurück zur Straße'}
         </button>
@@ -144,7 +180,7 @@ export function Hud() {
       ) : (
         !hintSeen && (
           <>
-            {greeting && <p className="hud__greeting">{greeting}</p>}
+            {greeting && !welcomeShown && <p className="hud__greeting">{greeting}</p>}
             <p className="hud__hint">
               <IconArrows />
               Wische, um die Straße entlangzugehen
@@ -171,7 +207,21 @@ export function Hud() {
             <IconGift />
             <span className="chip__label">Verschenken</span>
           </a>
-          {!sceneFailed && (
+          {!sceneFailed && place === TREE_PLACE ? (
+            // Auf dem Markt: Blick zwischen Baum und Buden wechseln
+            <button type="button" className="chip" aria-pressed={!marketTowardTree} onClick={toggleMarketView}>
+              {marketTowardTree ? <IconHouses /> : <IconTree />}
+              {marketTowardTree ? (
+                <span>
+                  Zu den Ständen<span className="chip__wide"> schauen</span>
+                </span>
+              ) : (
+                <span>
+                  Zum Baum<span className="chip__wide"> schauen</span>
+                </span>
+              )}
+            </button>
+          ) : !sceneFailed && (
             <button type="button" className="chip" aria-pressed={turned} onClick={toggleLook}>
               {towardsTree ? <IconTree /> : <IconHouses />}
               {towardsTree ? (

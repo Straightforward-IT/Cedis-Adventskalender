@@ -3,11 +3,13 @@ import type { FormEvent, ReactNode } from 'react'
 import { createCalendar, fetchSnow } from '../api/client.ts'
 import type { CalendarAdmin, CalendarMode, SnowLocation } from '../api/types.ts'
 import { TOTAL_DAYS, berlinToday } from '../lib/calendar.ts'
+import { GATE_DAY } from '../lib/places.ts'
 import { emptyProgress } from '../lib/storage.ts'
 import { adminUrl, calendarUrl, ownStreet, printUrl } from '../lib/route.ts'
 import { frameShot } from '../state/flow.ts'
 import type { CameraShot } from '../state/flow.ts'
 import { useStore } from '../state/store.ts'
+import { SnowOMeter } from '../ui/SnowOMeter.tsx'
 import { StreetCanvas } from '../ui/StreetCanvas.tsx'
 import { CopyField, ModeChoice, PlacePicker, ShareButton } from './fields.tsx'
 import { HAMBURG, explainError } from './helpers.ts'
@@ -27,15 +29,25 @@ const STEPS: Step[] = ['welcome', 'name', 'greeting', 'place', 'mode', 'review',
 /** Schritte mit Fortschrittspunkt (ohne Begrüßung und Abschluss). */
 const COUNTED: Step[] = ['name', 'greeting', 'place', 'mode', 'review']
 
-/** Zu jedem Schritt ein anderer Blick auf die Straße. */
+/**
+ * Zu jedem Schritt ein anderer Blick – ein Gang die Straße entlang: vom Waldrand übers Schild
+ * und von schräg oben an den Häusern vorbei bis vors (noch geschlossene) Tor.
+ */
 const SHOTS: Record<Step, CameraShot> = {
-  welcome: { day: 1, look: 1 },
-  name: { day: 4 },
-  greeting: { day: 9 },
-  place: { day: 15, look: -1 },
-  mode: { focus: 6 },
-  review: { day: 24 },
-  done: { tree: true, santa: true },
+  // Über die ganze Straße bis zum Anfang – vom Tor-Ende aus.
+  welcome: { day: 22, view: { day: 22, toward: -1 } },
+  // Ganz am Anfang zwischen den Tannen, die Straße hinunter.
+  name: { day: 1, view: { spot: 'forest' } },
+  // Am Schild steht jetzt der Name – der Blick zurück in den Wald.
+  greeting: { day: 1, view: { spot: 'sign' } },
+  // Von der Wiese aus über die ersten Häuser, mit viel Himmel für den Schnee.
+  place: { day: 6, view: { day: 5, toward: 1, height: 8, across: 26, reach: 14, aim: 6 } },
+  // Weiter die Straße hinauf, tief über den Türen mit ihren Geschenken.
+  mode: { day: 12, view: { day: 11, toward: 1, height: 7, across: 14, reach: 9 } },
+  // Vom Ende aus zurück über die ganze Straße.
+  review: { day: 22, view: { spot: 'end' } },
+  // Vor dem Tor – dahinter wartet der Weihnachtsmarkt bis zum 24.
+  done: { day: GATE_DAY },
 }
 
 /** Die Straße im Hintergrund: alle Häuser wach, Lichterketten an, aber noch zu. */
@@ -61,6 +73,8 @@ export default function CreatePage() {
   const [recipientName, setRecipientName] = useState('')
   const [greeting, setGreeting] = useState('')
   const [snow, setSnow] = useState<SnowLocation>(HAMBURG)
+  /** Ein Ort wurde ausgesucht – ab dann steht das Schnee-o-Meter oben rechts, wie im Kalender. */
+  const [placeChosen, setPlaceChosen] = useState(false)
   const [mode, setMode] = useState<CalendarMode>('physical')
   const [token, setToken] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -80,6 +94,12 @@ export default function CreatePage() {
     // Der neue Schritt bekommt den Fokus – mit Tastatur und Screenreader geht es nahtlos weiter.
     card.current?.querySelector<HTMLElement>('input, textarea, [data-autofocus]')?.focus({ preventScroll: true })
   }, [step])
+
+  // Steht der Name fest (ab dem Gruß), kommt er aufs Straßenschild am Anfang.
+  const named = STEPS.indexOf(step) > STEPS.indexOf('name')
+  useEffect(() => {
+    useStore.setState({ signName: named ? recipientName.trim() : '' })
+  }, [named, recipientName])
 
   // Schneechance am gewählten Ort – die Straße schneit dann entsprechend.
   useEffect(() => {
@@ -114,11 +134,8 @@ export default function CreatePage() {
         createdAt: result.calendar.createdAt,
       })
       setCreated(result)
-      // Die ganze Straße erwacht: Tor auf, Lichter an, Geschenke vor den Türen.
-      const completed: Record<number, string> = {}
-      const at = new Date().toISOString()
-      for (let day = 1; day <= TOTAL_DAYS; day++) completed[day] = at
-      useStore.setState((state) => ({ mode: 'digital', progress: { ...state.progress, completed } }))
+      // Die Straße bleibt, wie sie ist: Was die Häuser freischalten (Glühweinstand, Staffelei …),
+      // soll die beschenkte Person selbst entdecken.
       go('done')
     } catch (caught) {
       setError(explainError(caught))
@@ -193,7 +210,13 @@ export default function CreatePage() {
       content = (
         <>
           <h2>Wo schneit es für {name || 'sie'}?</h2>
-          <PlacePicker value={snow} onChange={setSnow} />
+          <PlacePicker
+            value={snow}
+            onChange={(place) => {
+              setSnow(place)
+              setPlaceChosen(true)
+            }}
+          />
           {snowPercent !== null && (
             <p className="wizard__hint">
               Heute {snowPercent} % Schneechance in {snow.label} – so viel schneit es auch auf der Straße.
@@ -249,13 +272,21 @@ export default function CreatePage() {
   }
 
   const counted = COUNTED.indexOf(step)
+  // Nach dem Ort (ausgesucht oder einfach weiter mit dem Vorschlag) bleibt das Schnee-o-Meter sichtbar.
+  const showMeter = placeChosen || index > STEPS.indexOf('place')
 
   return (
     <main className="wizard">
       <StreetCanvas />
       <div className="wizard__shade" aria-hidden="true" />
 
-      <header className="wizard__title">
+      {showMeter && (
+        <div className="wizard__meter">
+          <SnowOMeter myLocation={false} />
+        </div>
+      )}
+
+      <header className="wizard__title" data-meter={showMeter ? '' : undefined}>
         <h1>{title}</h1>
         {greeting.trim() && step !== 'welcome' && step !== 'name' && <p>{greeting.trim()}</p>}
       </header>

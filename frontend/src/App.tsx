@@ -8,6 +8,7 @@ import { LoadBoundary } from './ui/LoadBoundary.tsx'
 import { SelfieCapture } from './ui/SelfieCapture.tsx'
 import { StreetCanvas } from './ui/StreetCanvas.tsx'
 import { Toast } from './ui/Toast.tsx'
+import { Welcome } from './ui/Welcome.tsx'
 
 // Der Scanner bringt eine eigene Bibliothek mit und wird erst geladen, wenn er gebraucht wird.
 const QrScanner = lazy(() => import('./ui/QrScanner.tsx'))
@@ -17,6 +18,7 @@ export default function App({ initialInteriorStage = 'game' }: { initialInterior
   const insideDay = useStore((state) => state.insideDay)
   const modal = useStore((state) => state.modal)
   const missing = useStore((state) => state.calendarMissing)
+  const doorFlash = useStore((state) => state.doorFlash)
 
   if (missing) {
     return (
@@ -43,6 +45,7 @@ export default function App({ initialInteriorStage = 'game' }: { initialInterior
       <StreetCanvas />
       <Hud />
       <HousePanel />
+      <Welcome />
 
       {modal?.kind === 'scan' && (
         <LoadBoundary
@@ -69,7 +72,7 @@ export default function App({ initialInteriorStage = 'game' }: { initialInterior
 
       {insideDay !== null && <Interior key={insideDay} day={insideDay} initialStage={initialInteriorStage} />}
       {/* Das gleißende Licht aus der Haustür – blendet zwischen Straße und Innenraum über. */}
-      <div className="light" data-phase={phase} aria-hidden="true" />
+      <div className="light" data-phase={phase} data-flash={doorFlash ? '' : undefined} aria-hidden="true" />
       <Toast />
     </main>
   )

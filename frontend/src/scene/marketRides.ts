@@ -24,6 +24,8 @@ export interface Ride {
   update(dt: number, time: number, power: number): void
   /** Antippen: Für ein paar Sekunden geht es schneller. */
   boost(): void
+  /** Mitfahren: wo man sitzt und wohin man schaut (Weltkoordinaten), jedes Bild neu. */
+  rideView?(position: THREE.Vector3, target: THREE.Vector3): void
   dispose(): void
 }
 
@@ -95,8 +97,12 @@ function addSeatReindeer(b: Builder, fur: THREE.Color, saddle: THREE.Color): voi
     b.sphere(0.38, -0.32, side * 0.08, 0.04, 0.03, 0.04, dark)
     b.sphere(-0.38, -0.32, side * 0.08, 0.04, 0.03, 0.04, dark)
   }
-  b.box(-0.02, 0.16, 0, 0.26, 0.05, 0.3, saddle)
-  b.box(-0.02, 0.13, 0, 0.3, 0.02, 0.33, col(GOLD))
+  // Sattel hinter der Stange; wo die Stange durch den Körper geht, sitzen Messingmanschetten.
+  b.box(-0.17, 0.16, 0, 0.24, 0.05, 0.3, saddle)
+  b.box(-0.17, 0.13, 0, 0.28, 0.02, 0.33, col(GOLD))
+  b.cylinder(0, 0.17, 0, 0.055, 0.055, 0.05, 10, col(GOLD))
+  b.cylinder(0, -0.16, 0, 0.055, 0.055, 0.05, 10, col(GOLD))
+  for (const side of [-1, 1]) b.box(-0.17, -0.02, side * 0.17, 0.02, 0.26, 0.012, col('#3a2418'))
   b.sphere(-0.37, 0.06, 0, 0.05, 0.05, 0.05, col('#fff8ee'))
 }
 
@@ -162,7 +168,8 @@ export function createCarousel(materials: RideMaterials): Carousel {
   }
   // Dach aus rot-weißen Bahnen
   for (let i = 0; i < 12; i++) {
-    const cone = new THREE.ConeGeometry(2.75, 1.1, 2, 1, false, (i * TAU) / 12, TAU / 12)
+    // Ohne Bodendeckel: Der läge genau auf der Dachunterseite und flimmerte mit ihr.
+    const cone = new THREE.ConeGeometry(2.75, 1.1, 2, 1, true, (i * TAU) / 12, TAU / 12)
     solid.shape(cone, 0, canopy + 0.55, 0, 1, i % 2 ? red : cream)
     cone.dispose()
   }
@@ -190,8 +197,8 @@ export function createCarousel(materials: RideMaterials): Carousel {
       marketBulb(b, Math.cos(angle) * r, canopy + 1.1 * t + 0.04, -Math.sin(angle) * r, col('#ffe2a0'), 0.05, 0.35)
     }
   }
-  // Messingstangen
-  for (let i = 0; i < 6; i++) {
+  // Messingstangen – nur die Rentiere hängen an Stangen; Schlitten und Geschenk stehen auf dem Boden.
+  for (let i = 0; i < 6; i += 2) {
     const angle = (i / 6) * TAU
     solid.cylinder(Math.cos(angle) * poles, (canopy + 0.32) / 2, -Math.sin(angle) * poles, 0.035, 0.035, canopy - 0.32, 8, gold)
   }
@@ -210,7 +217,9 @@ export function createCarousel(materials: RideMaterials): Carousel {
     const seat = new THREE.Group()
     seat.add(new THREE.Mesh(geometry, materials.solid))
     const angle = (index / 6) * TAU
-    seat.position.set(Math.cos(angle) * poles, 1, -Math.sin(angle) * poles)
+    // Schlitten (Kufen 0,255 unter der Mitte) und Geschenk stehen auf der Bühne (Oberkante 0,312).
+    const floorY = index === 3 ? 0.53 : 0.57
+    seat.position.set(Math.cos(angle) * poles, index % 2 === 0 ? 1 : floorY, -Math.sin(angle) * poles)
     seat.rotation.y = angle + Math.PI / 2
     rotor.add(seat)
     seats.push(seat)
@@ -229,7 +238,7 @@ export function createCarousel(materials: RideMaterials): Carousel {
   geometries.push(squirrelGeometry)
   const squirrel = new THREE.Mesh(squirrelGeometry, materials.solid)
   squirrel.scale.setScalar(0.44)
-  squirrel.position.set(-0.06, 0.17, 0)
+  squirrel.position.set(-0.19, 0.17, 0)
   squirrel.rotation.y = Math.PI / 2
   squirrel.visible = false
   seats[0].add(squirrel)
@@ -240,11 +249,18 @@ export function createCarousel(materials: RideMaterials): Carousel {
   return {
     group,
     squirrel,
+    rideView(position, target) {
+      // Auf dem weißen Rentier: knapp hinter dem Sattel sitzen und in Fahrtrichtung schauen.
+      seats[2].localToWorld(position.set(-0.3, 0.78, 0))
+      seats[2].localToWorld(target.set(3.5, 0.35, 0))
+    },
     update(dt, time, power) {
       spin += dt * 0.5 * power * boost.factor(dt)
       rotor.rotation.y = spin
       seats.forEach((seat, index) => {
-        seat.position.y = 1 + 0.16 * Math.sin(spin * 5 + (index * TAU) / 3)
+        // Rentiere galoppieren an ihren Stangen auf und ab, Schlitten und Geschenk schaukeln nur.
+        if (index % 2 === 0) seat.position.y = 1 + 0.16 * Math.sin(spin * 5 + (index * TAU) / 3)
+        else seat.rotation.z = Math.sin(spin * 4 + index) * 0.04
       })
       rider.rotation.z = Math.sin(time * 3) * 0.06
     },
@@ -283,6 +299,8 @@ function buildGondola(): THREE.BufferGeometry {
 export interface FerrisWheel extends Ride {
   /** Fährt in der ersten Gondel mit – dort sitzt nach Haus 5 der Mondstaub-Mann. */
   passenger: THREE.Group
+  /** Wo man in Gondel `index` sitzt (Weltkoordinaten, Augenhöhe) – zum Mitfahren. */
+  seat(index: number, out: THREE.Vector3): THREE.Vector3
 }
 
 export function createFerrisWheel(materials: RideMaterials): FerrisWheel {
@@ -392,6 +410,12 @@ export function createFerrisWheel(materials: RideMaterials): FerrisWheel {
       place(time)
     },
     boost: () => boost.trigger(),
+    seat(index, out) {
+      const angle = spin + (index / WHEEL.gondolas) * TAU
+      // Die Gondel hängt unter ihrem Drehpunkt; man sitzt mit den Augen knapp über der Brüstung.
+      out.set(Math.cos(angle) * rim, hub + Math.sin(angle) * rim - 0.62, 0)
+      return group.localToWorld(out)
+    },
     dispose() {
       gondolas.dispose()
       for (const geometry of geometries) geometry.dispose()
@@ -407,6 +431,23 @@ const CARS = [0, -0.24, -0.46, -0.68, -0.9]
 function carMatrix(angle: number, radius: number): THREE.Matrix4 {
   // Ein Wagen, der nach +x schaut, fährt mit wachsendem Winkel gegen den Uhrzeigersinn (von oben).
   return new THREE.Matrix4().makeRotationY(angle + Math.PI / 2).setPosition(Math.cos(angle) * radius, 0, -Math.sin(angle) * radius)
+}
+
+/** Halbe Länge der Wagen (Lok mit Puffern, Tender, Anhänger) – dort sitzen die Kupplungen. */
+const CAR_FRONT = [0.62, 0.31, 0.37, 0.37, 0.37]
+const CAR_REAR = [0.57, 0.31, 0.37, 0.37, 0.37]
+
+/** Kupplungsstange vom vorderen Ende eines Wagens zum hinteren Ende des Wagens davor (Wagen-Koordinaten). */
+function addCoupling(b: Builders, index: number, radius: number): void {
+  const mine = carMatrix(CARS[index], radius).invert()
+  const ahead = carMatrix(CARS[index - 1], radius).premultiply(mine)
+  const from = new THREE.Vector3(CAR_FRONT[index], 0.19, 0)
+  const to = new THREE.Vector3(-CAR_REAR[index - 1], 0.19, 0).applyMatrix4(ahead)
+  const mid = from.clone().add(to).multiplyScalar(0.5)
+  const delta = to.clone().sub(from)
+  const iron = col('#2b2b33')
+  b.solid.box(mid.x, mid.y, mid.z, delta.length() + 0.04, 0.05, 0.05, iron, { y: Math.atan2(-delta.z, delta.x) })
+  for (const end of [from, to]) b.solid.sphere(end.x, end.y, end.z, 0.045, 0.045, 0.045, col(GOLD))
 }
 
 function addWheels(b: Builder, xs: readonly number[]): void {
@@ -493,6 +534,7 @@ export function createTrain(materials: RideMaterials, radius: number): Ride {
           if (index === 0) addLocomotive(b)
           else if (index === 1) addTender(b)
           else addWagon(b, index - 2)
+          if (index > 0) addCoupling(b, index, radius)
         })
       })
     })
@@ -523,8 +565,18 @@ export function createTrain(materials: RideMaterials, radius: number): Ride {
   const boost = new Boost()
   let spin = 0
   let chuff = 0
+  const carSpot = (offset: number, height: number, out: THREE.Vector3) => {
+    const angle = offset + rotor.rotation.y
+    out.set(Math.cos(angle) * radius, height, -Math.sin(angle) * radius)
+    return group.localToWorld(out)
+  }
   return {
     group,
+    rideView(position, target) {
+      // Auf dem Tender sitzen (er hat keine Ladung im Weg): vorn dampft die Lok, dahinter die Strecke.
+      carSpot(CARS[1], 1.45, position)
+      carSpot(CARS[0] + 0.95, 0.7, target)
+    },
     update(dt, time, power) {
       const speed = 0.3 * power * boost.factor(dt)
       spin += dt * speed
