@@ -10,6 +10,7 @@ import {
 import { GATE_DAY, isGate, placeName, placeTitle } from '../lib/places.ts'
 import { isDevPreview } from '../lib/devPreview.ts'
 import { rememberCalendar, takePendingToken } from '../lib/route.ts'
+import { giftedCalendars } from '../setup/myCalendars.ts'
 import {
   loadProgress,
   loadSelfies,
@@ -18,6 +19,7 @@ import {
   saveProgress,
   storeSelfie,
   selectCalendarStorage,
+  MAX_ANIMAL_NAME,
 } from '../lib/storage.ts'
 import type { Progress } from '../lib/storage.ts'
 import { extractToken, normalizeKey, parseDoorCode, parseToken } from '../lib/token.ts'
@@ -176,7 +178,8 @@ async function loadStatus(): Promise<void> {
       })
       if (!before.calendar) {
         // Ab jetzt öffnen gescannte QR-Codes auf diesem Gerät diesen Kalender.
-        rememberCalendar(calendar.id)
+        // (Wer einen hier verschenkten Kalender nur ansieht, macht ihn nicht zur eigenen Straße.)
+        if (!giftedCalendars().includes(calendar.id)) rememberCalendar(calendar.id)
         // Erst jetzt steht der Ort fest – und der Server kennt den Kalender.
         syncEnabled = true
         void pushProgress()
@@ -419,6 +422,12 @@ export function visitHouse(day: number): void {
 export function visitTree(): void {
   closeHouse()
   scene?.goToTree()
+}
+
+/** Gibt einem Tier einen eigenen Namen (leer: Name wieder entfernen). */
+export function nameAnimal(key: string, name: string): void {
+  const clean = name.trim().slice(0, MAX_ANIMAL_NAME)
+  updateProgress((progress) => ({ ...progress, names: { ...progress.names, [key]: clean } }))
 }
 
 /** Auf dem Weihnachtsmarkt: zwischen Blick auf den Baum und Blick zu den Buden wechseln. */

@@ -56,6 +56,7 @@ const sceneModule = import('../scene/StreetScene.ts')
 /** Hält die Szene mit dem Zustand der App im Gleichschritt. Liefert die Funktion zum Abmelden. */
 function syncScene(scene: StreetScene): () => void {
   const apply = (state: AppState, previous: AppState | null) => {
+    if (state.progress.names !== previous?.progress.names) scene.setAnimalNames(state.progress.names)
     if (
       state.unlockedDays !== previous?.unlockedDays ||
       state.progress !== previous?.progress ||
@@ -212,7 +213,11 @@ export function StreetCanvas() {
           onInteract: dismissHint,
           onSquirrelHit: hitSquirrel,
           onInspectChange: (inspect) =>
-            useStore.setState({ inspecting: inspect?.label ?? null, inspectActions: inspect?.actions ?? [] }),
+            useStore.setState({
+              inspecting: inspect?.label ?? null,
+              inspectNameKey: inspect?.nameKey ?? null,
+              inspectActions: inspect?.actions ?? [],
+            }),
           onMarketViewChange: (marketTowardTree) => useStore.setState({ marketTowardTree }),
           onMarketSpotChange: (marketSpot) =>
             useStore.setState((state) => ({ marketSpot, marketStrolled: state.marketStrolled || marketSpot !== null })),

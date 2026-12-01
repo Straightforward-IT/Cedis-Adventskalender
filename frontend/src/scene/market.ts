@@ -130,6 +130,10 @@ export interface InspectAction {
 export interface MarketInspectable {
   id: string
   label: string
+  /** Ein Tier, dem man einen eigenen Namen geben kann (gespeichert unter seiner `id`). */
+  nameable?: boolean
+  /** So weit über dem Tier schwebt sein Namensschild (sonst wird es ausgemessen). */
+  tagLift?: number
   object: THREE.Object3D
   view(out: MarketView): void
   /** Was man damit tun kann, solange man es betrachtet. */
@@ -1498,6 +1502,7 @@ export function createMarket(options: MarketOptions): Market {
       list.push({
         id: 'market-cat-counter',
         label: 'Graue Katze auf der Theke',
+        nameable: true,
         object: counterCat.root,
         view: critterView(counterCat.root, () => SPOTS.oreMountains.angle, 0.4, 2.6),
         focus: excite(counterCat),
@@ -1505,6 +1510,9 @@ export function createMarket(options: MarketOptions): Market {
       list.push({
         id: 'market-cat-box',
         label: 'Katze in der Kugelkiste',
+        nameable: true,
+        // Ihr Spielzeug baumelt an einem langen Faden – das Schild gehört über die Ohren.
+        tagLift: 0.95,
         object: boxCat.root,
         view: critterView(boxCat.root, () => SPOTS.stars.angle, 0.35, 2.6),
         focus: excite(boxCat),
@@ -1518,6 +1526,7 @@ export function createMarket(options: MarketOptions): Market {
       list.push({
         id: 'market-squirrel-hopper',
         label: 'Eichhörnchen im Weihnachtsbaum',
+        nameable: true,
         object: hopperRoot,
         view: critterView(hopperRoot, () => hopper.angle, 0.3, 2.6, 40, 1),
         // Es sitzt im Baum – wer es antippt, streift fast immer zuerst die Tippfläche des Baums.
@@ -1580,6 +1589,7 @@ export function createMarket(options: MarketOptions): Market {
           list.push({
             id: `market-reindeer-${index}`,
             label: index === 0 ? 'Rudolph am Schlitten' : 'Rentier am Schlitten',
+            nameable: true,
             object: deer,
             view: (out) => {
               deer.getWorldPosition(out.target)

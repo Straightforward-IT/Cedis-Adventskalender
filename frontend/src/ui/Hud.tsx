@@ -1,6 +1,8 @@
+import { useState } from 'react'
 import { TOTAL_DAYS, formatDay, sleepsUntil } from '../lib/calendar.ts'
 import { GATE_DAY, TREE_PLACE, isGate, placeName, placeTitle } from '../lib/places.ts'
-import { runInspectAction, stopInspecting, toggleLook, toggleMarketView, visitHouse, visitTree } from '../state/flow.ts'
+import { nameAnimal, runInspectAction, stopInspecting, toggleLook, toggleMarketView, visitHouse, visitTree } from '../state/flow.ts'
+import { MAX_ANIMAL_NAME } from '../lib/storage.ts'
 import { houseStatus, useStore } from '../state/store.ts'
 import type { HouseStatus } from '../state/store.ts'
 import { SnowOMeter } from './SnowOMeter.tsx'
@@ -99,6 +101,85 @@ function SquirrelCount() {
   )
 }
 
+/**
+ * Die Nahaufnahme, immer in derselben Ordnung: oben die Beschreibung, darunter die Aktionen –
+ * bei Tieren das Namensschild (antippen zum Umbenennen), „Namen geben“ oder das Feld zum
+ * Eintippen –, ganz unten „Zurück“.
+ */
+function InspectPanel({ label, nameKey, backLabel }: { label: string; nameKey: string | null; backLabel: string }) {
+  const actions = useStore((state) => state.inspectActions)
+  const name = useStore((state) => (nameKey ? state.progress.names[nameKey] ?? '' : ''))
+  const [editing, setEditing] = useState(false)
+  const [draft, setDraft] = useState(name)
+  const startEditing = () => {
+    setDraft(name)
+    setEditing(true)
+  }
+  const save = () => {
+    if (nameKey) nameAnimal(nameKey, draft)
+    setEditing(false)
+  }
+  const giveName = nameKey !== null && !name && !editing
+  const showName = nameKey !== null && Boolean(name) && !editing
+
+  return (
+    <div className="inspect" role="status">
+      {/* Bezeichnung */}
+      <span className="inspect__label">{label}</span>
+
+      {/* Aktionen */}
+      {editing ? (
+        <form
+          className="inspect__name inspect__name--edit"
+          onSubmit={(event) => {
+            event.preventDefault()
+            save()
+          }}
+        >
+          <span aria-hidden="true">🐾</span>
+          <input
+            autoFocus
+            value={draft}
+            maxLength={MAX_ANIMAL_NAME}
+            placeholder="Name"
+            aria-label="Name für das Tier"
+            onChange={(event) => setDraft(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === 'Escape') setEditing(false)
+            }}
+          />
+          <button type="submit" className="inspect__save">Fertig</button>
+        </form>
+      ) : (
+        (actions.length > 0 || giveName || showName) && (
+          <div className="inspect__actions">
+            {showName && (
+              <button type="button" className="inspect__name" onClick={startEditing} aria-label={`${name} – Namen ändern`}>
+                <span aria-hidden="true">🐾</span> {name} <span className="inspect__edit" aria-hidden="true">✎</span>
+              </button>
+            )}
+            {actions.map((action) => (
+              <button key={action.id} type="button" className="chip chip--action" onClick={() => runInspectAction(action.id)}>
+                {action.label}
+              </button>
+            ))}
+            {giveName && (
+              <button type="button" className="chip chip--action" onClick={startEditing}>
+                <span aria-hidden="true">🐾</span> Namen geben
+              </button>
+            )}
+          </div>
+        )
+      )}
+
+      {/* Zurück */}
+      <button type="button" className="chip" onClick={stopInspecting}>
+        {backLabel}
+      </button>
+    </div>
+  )
+}
+
 /** Alles, was über der Straße liegt: Titel, Schnee-o-Meter, Fortschritt und Blickwechsel. */
 export function Hud() {
   const visible = useStore(
@@ -110,7 +191,7 @@ export function Hud() {
       state.welcome === null,
   )
   const inspecting = useStore((state) => state.inspecting)
-  const inspectActions = useStore((state) => state.inspectActions)
+  const inspectNameKey = useStore((state) => state.inspectNameKey)
   const today = useStore((state) => state.today)
   const calendarYear = useStore((state) => state.calendarYear)
   const unlockedDays = useStore((state) => state.unlockedDays)
@@ -135,21 +216,12 @@ export function Hud() {
   return (
     <>
     {inspecting && (
-      <div className="inspect" role="status">
-        <span className="inspect__label">{inspecting}</span>
-        {inspectActions.length > 0 && (
-          <div className="inspect__actions">
-            {inspectActions.map((action) => (
-              <button key={action.id} type="button" className="chip chip--action" onClick={() => runInspectAction(action.id)}>
-                {action.label}
-              </button>
-            ))}
-          </div>
-        )}
-        <button type="button" className="chip" onClick={stopInspecting}>
-          {place === TREE_PLACE ? '← Zurück zum Markt' : '← Zurück zur Straße'}
-        </button>
-      </div>
+      <InspectPanel
+        key={`${inspecting}|${inspectNameKey ?? ''}`}
+        label={inspecting}
+        nameKey={inspectNameKey}
+        backLabel={place === TREE_PLACE ? '← Zurück zum Markt' : '← Zurück zur Straße'}
+      />
     )}
     <div className="hud" data-visible={visible} inert={!visible}>
       <header className="hud__top">

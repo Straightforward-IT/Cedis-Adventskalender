@@ -271,8 +271,8 @@ describe('Fortschritt', () => {
   it('wird geräteübergreifend zusammengeführt', async () => {
     await withApi({}, async (call) => {
       const { id } = await create(call)
-      const phone = { keys: { 1: 'AAAA' }, completed: { 1: '2026-12-01T10:00:00Z' }, games: { 1: { score: 3 } }, hintSeen: true, squirrels: 2 }
-      const laptop = { keys: { 2: 'BBBB' }, completed: { 2: '2026-12-02T10:00:00Z' }, games: {}, hintSeen: false, squirrels: 1 }
+      const phone = { keys: { 1: 'AAAA' }, completed: { 1: '2026-12-01T10:00:00Z' }, games: { 1: { score: 3 } }, hintSeen: true, squirrels: 2, names: { 'market-cat-box': 'Oskar' } }
+      const laptop = { keys: { 2: 'BBBB' }, completed: { 2: '2026-12-02T10:00:00Z' }, games: {}, hintSeen: false, squirrels: 1, names: { 'balcony-cat': 'Minka' } }
       await call(`/api/calendars/${id}/progress`, json('PUT', { progress: phone }))
       const merged = await call(`/api/calendars/${id}/progress`, json('PUT', { progress: laptop }))
       expect(merged.body.progress).toEqual({
@@ -281,6 +281,7 @@ describe('Fortschritt', () => {
         games: { 1: { score: 3 } },
         hintSeen: true,
         squirrels: 2,
+        names: { 'market-cat-box': 'Oskar', 'balcony-cat': 'Minka' },
       })
       expect((await call(`/api/calendars/${id}/progress`)).body.progress).toEqual(merged.body.progress)
     })

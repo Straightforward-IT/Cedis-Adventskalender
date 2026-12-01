@@ -36,6 +36,61 @@
 }
 
 /* Schnee-o-Meter oben rechts, sobald ein Ort feststeht – wie in der fertigen Straße. */
+/* Startseite: „Weihnachtsstraße“ groß über dem Luftbild. */
+.wizard__title[data-hero] h1 {
+  font-size: clamp(2.5rem, 11vw, 4.6rem);
+  line-height: 1.02;
+}
+
+.wizard__title[data-hero] p {
+  font-size: clamp(1.05rem, 3.6vw, 1.35rem);
+}
+
+/* Für mich / für jemand anderen */
+.wizard__choices {
+  display: grid;
+  gap: 10px;
+}
+
+.choice {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  padding: 14px 18px;
+  border: 2px solid rgb(75 51 43 / 0.12);
+  border-radius: 18px;
+  background: #fff;
+  color: var(--cocoa);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    border-color 0.15s ease,
+    transform 0.12s ease;
+}
+
+.choice strong {
+  font-family: var(--font-display);
+  font-size: 1.2rem;
+  font-weight: 600;
+}
+
+.choice span {
+  color: var(--cocoa-soft);
+  font-size: 0.92rem;
+}
+
+.choice:hover,
+.choice:focus-visible {
+  border-color: var(--berry);
+  outline: none;
+}
+
+.choice:active {
+  transform: scale(0.98);
+}
+
 .wizard__meter {
   position: absolute;
   top: calc(var(--safe-top) + 14px);

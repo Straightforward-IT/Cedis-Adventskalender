@@ -96,6 +96,8 @@ export interface AppState {
   inspecting: string | null
   /** Knöpfe des herangeholten Dings (z. B. „Schneller drehen“ am Riesenrad). */
   inspectActions: { id: string; label: string }[]
+  /** Herangeholtes Tier, dem man einen Namen geben kann: sein Schlüssel in `progress.names`. */
+  inspectNameKey: string | null
   /** Auf dem Weihnachtsmarkt: die Bude, vor der man gerade steht – sonst null. */
   marketSpot: string | null
   /** Schon einmal über den Markt gebummelt? Dann braucht es keinen Hinweis mehr. */
@@ -135,6 +137,7 @@ export const useStore = create<AppState>()(() => ({
   sceneFailed: false,
   inspecting: null,
   inspectActions: [],
+  inspectNameKey: null,
   marketSpot: null,
   marketStrolled: false,
   marketTowardTree: true,

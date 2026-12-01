@@ -51,6 +51,7 @@ import type { Environment } from './environment.ts'
 import { GATE_FOCUS, GATE_HEIGHT, GATE_WIDTH, buildGate } from './gate.ts'
 import { buildHouse } from './houseBuilder.ts'
 import { createMarket } from './market.ts'
+import { NameTags } from './nameTags.ts'
 import type { InspectAction } from './market.ts'
 import type { Market } from './market.ts'
 import { MARKET_LOOP, MARKET_WALK_RADIUS, adjacentShopWalk, marketAngle, nearestShopWalk, stationLabel } from './marketLayout.ts'
@@ -113,7 +114,8 @@ export interface StreetSceneOptions {
   onSquirrelHit?(): void
   /** Die Kamera zoomt auf ein Objekt (mit dessen Namen) – oder wieder zurück (null). */
   /** Was gerade herangeholt ist (null: nichts) – samt den Knöpfen, die es anbietet. */
-  onInspectChange?(inspect: { label: string; actions: { id: string; label: string }[] } | null): void
+  /** `nameKey`: Unter diesem Schlüssel speichert man einen eigenen Namen für das Tier (null: nicht benennbar). */
+  onInspectChange?(inspect: { label: string; nameKey: string | null; actions: { id: string; label: string }[] } | null): void
   /** Auf dem Weihnachtsmarkt: vor welcher Bude man gerade steht (null: am Baum oder dazwischen). */
   onMarketSpotChange?(label: string | null): void
   /** Auf dem Markt: Schaut die Kamera gerade zum Baum (true) oder hinaus zu den Buden? */
@@ -159,6 +161,10 @@ interface Inspectable {
   focus?(on: boolean): void
   /** Was man damit tun kann, solange man es betrachtet (Knöpfe unter dem Namen). */
   actions?(): InspectAction[]
+  /** Ein Tier, dem man einen eigenen Namen geben kann (gespeichert unter seiner `id`). */
+  nameable?: boolean
+  /** So weit über dem Tier schwebt sein Namensschild (sonst wird es ausgemessen). */
+  tagLift?: number
   /** Wohin die Kamera fliegt (Weltkoordinaten) – jedes Bild neu, denn manches bewegt sich. */
   view(out: { position: THREE.Vector3; target: THREE.Vector3; fov: number }): void
 }
@@ -319,6 +325,11 @@ export class StreetScene {
   private readonly canvas: HTMLCanvasElement
   private readonly renderer: THREE.WebGLRenderer
   private readonly scene = new THREE.Scene()
+  /** Namensschilder über Tieren, denen der Besucher einen Namen gegeben hat. */
+  private readonly nameTags = new NameTags(this.scene)
+  /** Die benennbaren Tiere, die gerade da sind – nicht jedes Bild neu gesucht. */
+  private nameable: { id: string; object: THREE.Object3D; lift?: number }[] = []
+  private nameableAge = Infinity
   private readonly camera = new THREE.PerspectiveCamera(38, 1, CAMERA_NEAR, 700)
   private readonly time: TimeUniform = { value: 0 }
   private readonly solidMaterial = createSolidMaterial()
@@ -980,6 +991,8 @@ export class StreetScene {
     })
 
     const onKey = (event: KeyboardEvent) => {
+      // Wer gerade etwas eintippt (z. B. einen Tiernamen), steuert nicht die Kamera.
+      if (event.target instanceof HTMLElement && event.target.closest('input, textarea, select')) return
       if (this.inspectOpen && (event.key === 'Escape' || event.key.startsWith('Arrow'))) {
         this.stopInspecting()
         return
@@ -2223,6 +2236,7 @@ export class StreetScene {
       list.push({
         id: 'balcony-cat',
         label: 'Katze auf dem Balkon',
+        nameable: true,
         object: balconyCat.root,
         view: (out) => front(world(balconyCat.group, 0, 0.3, 0), 2.4, 38, 0.15)(out),
       })
@@ -2274,6 +2288,7 @@ export class StreetScene {
         list.push({
           id: `meadow-reindeer-${index}`,
           label: index === 0 ? 'Rudolph auf der Wiese' : 'Rentier aus dem Wimmelbild',
+          nameable: true,
           object: deer,
           // Die Rentiere laufen weiter herum – die Kamera folgt ihnen von der Straße aus.
           view: (out) => {
@@ -2348,6 +2363,22 @@ export class StreetScene {
     this.options.onInteract()
   }
 
+  /** Die Namen, die der Besucher Tieren gegeben hat (Tier → Name). */
+  setAnimalNames(names: Record<string, string>): void {
+    this.nameTags.setNames(names)
+  }
+
+  private updateNameTags(dt: number): void {
+    this.nameableAge += dt
+    if (this.nameableAge > 0.4) {
+      this.nameableAge = 0
+      this.nameable = this.inspectables()
+        .filter((item) => item.nameable)
+        .map(({ id, object, tagLift }) => ({ id, object, lift: tagLift }))
+    }
+    this.nameTags.update(this.nameable, this.camera)
+  }
+
   /** Meldet Name und Knöpfe des herangeholten Dings an die Oberfläche. */
   private announceInspect(): void {
     // Name und Knöpfe können sich ändern (z. B. „Mitfahren“ → „Aussteigen“) – frisch nachschlagen.
@@ -2357,7 +2388,9 @@ export class StreetScene {
     }
     const item = this.inspectOpen ? this.inspecting : null
     this.options.onInspectChange?.(
-      item ? { label: item.label, actions: (item.actions?.() ?? []).map(({ id, label }) => ({ id, label })) } : null,
+      item
+        ? { label: item.label, nameKey: item.nameable ? item.id : null, actions: (item.actions?.() ?? []).map(({ id, label }) => ({ id, label })) }
+        : null,
     )
   }
 
@@ -2765,6 +2798,7 @@ export class StreetScene {
       stop.photo?.material.dispose()
     }
     for (const item of this.disposables) item.dispose()
+    this.nameTags.dispose()
     this.photoGeometry.dispose()
     this.photoFade.dispose()
     this.solidMaterial.dispose()
@@ -2822,6 +2856,7 @@ export class StreetScene {
     this.snowLift.update(this.camera, pixelsPerUnit, this.pixelRatio, this.globePosition, this.liftLevel)
     this.smoke.update(pixelsPerUnit)
 
+    this.updateNameTags(dt)
     this.renderer.render(this.scene, this.camera)
     this.watchPerformance(dt)
   }

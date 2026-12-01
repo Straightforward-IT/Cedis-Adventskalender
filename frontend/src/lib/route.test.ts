@@ -16,21 +16,32 @@ describe('homeRedirect', () => {
   const at = (href: string) => new URL(href, 'https://adventskalender.bleck.it')
 
   it('öffnet gescannte Codes im zuletzt genutzten Kalender', () => {
-    expect(homeRedirect(at('/?k=5.ABCDEFGHJK'), { last: 'abc123def456', legacyProgress: true })).toBe(
+    expect(homeRedirect(at('/?k=5.ABCDEFGHJK'), { last: 'abc123def456', legacyProgress: true, gifts: [] })).toBe(
       '/c/abc123def456?k=5.ABCDEFGHJK',
     )
   })
 
   it('ohne bekannten Kalender: bisheriger Kalender, falls dessen Fortschritt da ist, sonst Startseite', () => {
-    expect(homeRedirect(at('/?k=5.ABCDEFGHJK'), { last: null, legacyProgress: true })).toBe('/c/weihnachtsstrasse?k=5.ABCDEFGHJK')
-    expect(homeRedirect(at('/?k=5.ABCDEFGHJK'), { last: null, legacyProgress: false })).toBeNull()
+    expect(homeRedirect(at('/?k=5.ABCDEFGHJK'), { last: null, legacyProgress: true, gifts: [] })).toBe('/c/weihnachtsstrasse?k=5.ABCDEFGHJK')
+    expect(homeRedirect(at('/?k=5.ABCDEFGHJK'), { last: null, legacyProgress: false, gifts: [] })).toBeNull()
   })
 
-  it('die Startseite selbst bleibt die Startseite – außer für Geräte des bisherigen Kalenders', () => {
-    expect(homeRedirect(at('/'), { last: 'abc123def456', legacyProgress: false })).toBeNull()
-    expect(homeRedirect(at('/'), { last: null, legacyProgress: true })).toBe('/c/weihnachtsstrasse')
-    expect(homeRedirect(at('/?neu'), { last: 'abc123def456', legacyProgress: true })).toBeNull()
-    expect(homeRedirect(at('/c/abc?k=1.X'), { last: 'x', legacyProgress: true })).toBeNull()
+  it('führt von der Startseite zur eigenen Straße, sofern es eine gibt', () => {
+    expect(homeRedirect(at('/'), { last: 'abc123def456', legacyProgress: false, gifts: [] })).toBe('/c/abc123def456')
+    expect(homeRedirect(at('/'), { last: null, legacyProgress: true, gifts: [] })).toBe('/c/weihnachtsstrasse')
+    expect(homeRedirect(at('/'), { last: null, legacyProgress: false, gifts: [] })).toBeNull()
+  })
+
+  it('verschenkte Kalender sind nicht die eigene Straße', () => {
+    expect(homeRedirect(at('/'), { last: 'abc123def456', legacyProgress: false, gifts: ['abc123def456'] })).toBeNull()
+    expect(homeRedirect(at('/'), { last: 'abc123def456', legacyProgress: true, gifts: ['abc123def456'] })).toBe(
+      '/c/weihnachtsstrasse',
+    )
+  })
+
+  it('/?neu und Kalender-Adressen bleiben, wo sie sind', () => {
+    expect(homeRedirect(at('/?neu'), { last: 'abc123def456', legacyProgress: true, gifts: [] })).toBeNull()
+    expect(homeRedirect(at('/c/abc?k=1.X'), { last: 'x', legacyProgress: true, gifts: [] })).toBeNull()
   })
 })
 

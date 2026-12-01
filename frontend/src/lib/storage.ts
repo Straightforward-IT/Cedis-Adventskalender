@@ -12,6 +12,21 @@ export interface Progress {
   hintSeen: boolean
   /** Eichhörnchen, die nach Haus 6 frei auf der Straße mit Schneebällen getroffen wurden. */
   squirrels: number
+  /** Namen, die der Besucher Tieren gegeben hat (Tier → Name; leer = Name wieder entfernt). */
+  names: Record<string, string>
+}
+
+/** So lang darf ein Tiername sein. */
+export const MAX_ANIMAL_NAME = 24
+const ANIMAL_ID = /^[a-z0-9-]{1,48}$/
+
+function readNames(value: unknown): Record<string, string> {
+  const result: Record<string, string> = {}
+  if (value === null || typeof value !== 'object') return result
+  for (const [id, name] of Object.entries(value).slice(0, 64)) {
+    if (ANIMAL_ID.test(id) && typeof name === 'string') result[id] = name.trim().slice(0, MAX_ANIMAL_NAME)
+  }
+  return result
 }
 
 /** Schlüssel des bisherigen Einzel-Kalenders (vor den Kalender-IDs). */
@@ -50,7 +65,7 @@ export function hasLegacyProgress(storage: Storage | null = defaultStorage()): b
 }
 
 export function emptyProgress(): Progress {
-  return { keys: {}, completed: {}, games: {}, hintSeen: false, squirrels: 0 }
+  return { keys: {}, completed: {}, games: {}, hintSeen: false, squirrels: 0, names: {} }
 }
 
 function defaultStorage(): Storage | null {
@@ -84,6 +99,7 @@ export function parseProgress(parsed: unknown): Progress {
     games: readDays(data.games, isPresent),
     hintSeen: data.hintSeen === true,
     squirrels: Number.isInteger(data.squirrels) && (data.squirrels as number) > 0 ? (data.squirrels as number) : 0,
+    names: readNames(data.names),
   }
 }
 
@@ -112,6 +128,8 @@ export function mergeProgress(remote: Progress, local: Progress): Progress {
     games: { ...remote.games, ...local.games },
     hintSeen: remote.hintSeen || local.hintSeen,
     squirrels: Math.max(remote.squirrels, local.squirrels),
+    // Was hier gerade benannt wurde, gewinnt.
+    names: { ...remote.names, ...local.names },
   }
 }
 

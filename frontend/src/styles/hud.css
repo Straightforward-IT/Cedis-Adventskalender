@@ -526,6 +526,56 @@
   animation: inspect-in 0.4s ease-out;
 }
 
+.inspect__name {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 18px 6px 14px;
+  border-radius: 14px;
+  background: var(--cream);
+  color: var(--cocoa);
+  font-family: var(--font-display);
+  font-size: 1.35rem;
+  font-weight: 700;
+  box-shadow: 0 0 0 2.5px var(--berry), 0 6px 16px rgb(0 0 0 / 0.25);
+  rotate: -2deg;
+}
+
+.inspect__name {
+  border: 0;
+  cursor: pointer;
+}
+
+.inspect__edit {
+  font-size: 0.85rem;
+  opacity: 0.55;
+}
+
+.inspect__name--edit {
+  cursor: default;
+}
+
+.inspect__name--edit input {
+  width: 9.5em;
+  border: 0;
+  border-bottom: 2px solid rgb(75 51 43 / 0.25);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  outline: none;
+}
+
+.inspect__save {
+  padding: 4px 10px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--berry);
+  color: var(--cream);
+  font: inherit;
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+
 .inspect__label {
   padding: 4px 14px;
   border-radius: 999px;

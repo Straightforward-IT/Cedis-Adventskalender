@@ -82,6 +82,7 @@ function toProgress(doc: ProgressDoc): ProgressData {
     games: doc.games ?? {},
     hintSeen: doc.hintSeen === true,
     squirrels: doc.squirrels ?? 0,
+    names: doc.names ?? {},
   }
 }
 

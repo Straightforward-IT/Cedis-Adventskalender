@@ -1,3 +1,4 @@
+import { giftedCalendars } from '../setup/myCalendars.ts'
 import { hasLegacyProgress } from './storage.ts'
 import { parseToken } from './token.ts'
 import type { DoorToken } from './token.ts'
@@ -81,27 +82,34 @@ export function takePendingToken(now = Date.now(), store = storage()): DoorToken
   }
 }
 
-/** Die Straße, die auf diesem Gerät zuletzt offen war (oder die bisherige mit altem Fortschritt). */
-export function ownStreet(
-  { last = lastCalendar(), legacyProgress = hasLegacyProgress() }: { last?: string | null; legacyProgress?: boolean } = {},
-): string | null {
-  return last ?? (legacyProgress && LEGACY_CALENDAR_ID ? LEGACY_CALENDAR_ID : null)
+interface DeviceMemory {
+  /** Zuletzt auf diesem Gerät geöffneter Kalender. */
+  last?: string | null
+  /** Fortschritt aus der Zeit vor den Kalender-IDs (dann gehört das Gerät zum bisherigen Kalender). */
+  legacyProgress?: boolean
+  /** Hier verschenkte Kalender – die sind nicht die eigene Straße. */
+  gifts?: readonly string[]
+}
+
+/** Die eigene Straße dieses Geräts: die zuletzt geöffnete (außer verschenkten) oder die bisherige. */
+export function ownStreet({
+  last = lastCalendar(),
+  legacyProgress = hasLegacyProgress(),
+  gifts = giftedCalendars(),
+}: DeviceMemory = {}): string | null {
+  if (last && !gifts.includes(last)) return last
+  return legacyProgress && LEGACY_CALENDAR_ID ? LEGACY_CALENDAR_ID : null
 }
 
 /**
- * Wohin eine Adresse auf der Startseite führt. Die QR-Codes sind für alle Kalender gleich und
- * zeigen auf `/?k=…` – sie öffnen das Haus im Kalender, der auf diesem Gerät zuletzt offen war.
- * Geräte mit Fortschritt aus der Zeit vor den Kalender-IDs landen im bisherigen Kalender.
+ * Wohin eine Adresse auf der Startseite führt: Wer hier schon eine eigene Straße hat, landet
+ * dort – auch mit gescannten Codes (`/?k=…`, für alle Kalender gleich). Nur wer noch keine hat
+ * (oder `/?neu` aufruft), sieht die Startseite zum Einrichten.
  * Liefert die neue Adresse oder null (dann bleibt es bei der Startseite).
  */
-export function homeRedirect(
-  url: URL,
-  { last = lastCalendar(), legacyProgress = hasLegacyProgress() }: { last?: string | null; legacyProgress?: boolean } = {},
-): string | null {
+export function homeRedirect(url: URL, memory: DeviceMemory = {}): string | null {
   if (url.pathname !== '/' || url.searchParams.has('neu')) return null
-  const scanned = url.searchParams.has('k')
-  const legacy = legacyProgress && LEGACY_CALENDAR_ID ? LEGACY_CALENDAR_ID : null
-  const target = scanned ? (last ?? legacy) : legacy
+  const target = ownStreet(memory)
   return target ? `/c/${target}${url.search}${url.hash}` : null
 }
 

@@ -29,6 +29,8 @@ export interface ProgressData {
   games: Record<number, unknown>
   hintSeen: boolean
   squirrels: number
+  /** Namen, die der Besucher Tieren gegeben hat (Tier → Name; leer = Name wieder entfernt). */
+  names: Record<string, string>
 }
 
 export const CALENDAR_ID_LENGTH = 12
@@ -153,7 +155,21 @@ export function parsePatch(body: unknown): CalendarPatch {
 // --- Fortschritt ----------------------------------------------------------------------
 
 export function emptyProgress(): ProgressData {
-  return { keys: {}, completed: {}, games: {}, hintSeen: false, squirrels: 0 }
+  return { keys: {}, completed: {}, games: {}, hintSeen: false, squirrels: 0, names: {} }
+}
+
+/** Höchstens so viele Tiernamen, so lang ein Name und so geformt die Kennung eines Tiers. */
+const MAX_NAMES = 64
+export const MAX_ANIMAL_NAME = 24
+const ANIMAL_ID = /^[a-z0-9-]{1,48}$/
+
+function animalNames(value: unknown): Record<string, string> {
+  const result: Record<string, string> = {}
+  if (value === null || typeof value !== 'object') return result
+  for (const [id, name] of Object.entries(value).slice(0, MAX_NAMES)) {
+    if (ANIMAL_ID.test(id) && typeof name === 'string') result[id] = name.trim().slice(0, MAX_ANIMAL_NAME)
+  }
+  return result
 }
 
 function days<T>(value: unknown, accept: (entry: unknown) => entry is T): Record<number, T> {
@@ -179,6 +195,7 @@ export function parseProgress(value: unknown): ProgressData {
     games: days(data.games, isPresent),
     hintSeen: data.hintSeen === true,
     squirrels: Number.isInteger(squirrels) && squirrels > 0 ? Math.min(squirrels, 1_000_000) : 0,
+    names: animalNames(data.names),
   }
 }
 
@@ -198,6 +215,8 @@ export function mergeProgress(stored: ProgressData, incoming: ProgressData): Pro
     games: { ...stored.games, ...incoming.games },
     hintSeen: stored.hintSeen || incoming.hintSeen,
     squirrels: Math.max(stored.squirrels, incoming.squirrels),
+    // Der neueste Name gewinnt (auch ein geleerter – so lässt sich ein Name wieder entfernen).
+    names: { ...stored.names, ...incoming.names },
   }
 }
 

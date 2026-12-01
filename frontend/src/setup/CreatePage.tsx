@@ -5,7 +5,7 @@ import type { CalendarAdmin, CalendarMode, SnowLocation } from '../api/types.ts'
 import { TOTAL_DAYS, berlinToday } from '../lib/calendar.ts'
 import { GATE_DAY } from '../lib/places.ts'
 import { emptyProgress } from '../lib/storage.ts'
-import { adminUrl, calendarUrl, ownStreet, printUrl } from '../lib/route.ts'
+import { adminUrl, calendarUrl, ownStreet, printUrl, rememberCalendar } from '../lib/route.ts'
 import { frameShot } from '../state/flow.ts'
 import type { CameraShot } from '../state/flow.ts'
 import { useStore } from '../state/store.ts'
@@ -25,9 +25,15 @@ interface Created {
 }
 
 type Step = 'welcome' | 'name' | 'greeting' | 'place' | 'mode' | 'review' | 'done'
-const STEPS: Step[] = ['welcome', 'name', 'greeting', 'place', 'mode', 'review', 'done']
-/** Schritte mit Fortschrittspunkt (ohne Begrüßung und Abschluss). */
-const COUNTED: Step[] = ['name', 'greeting', 'place', 'mode', 'review']
+/** Für wen die Straße ist: für mich selbst oder als Geschenk. */
+type Audience = 'me' | 'gift'
+
+/** Die Schritte – wer sich selbst eine Straße baut, braucht keinen Gruß an sich selbst. */
+function stepsFor(audience: Audience): Step[] {
+  return audience === 'me'
+    ? ['welcome', 'name', 'place', 'mode', 'review', 'done']
+    : ['welcome', 'name', 'greeting', 'place', 'mode', 'review', 'done']
+}
 
 /**
  * Zu jedem Schritt ein anderer Blick – ein Gang die Straße entlang: vom Waldrand übers Schild
@@ -67,9 +73,17 @@ function prepareStreet() {
   })
 }
 
-/** Startseite: Schritt für Schritt eine Weihnachtsstraße für jemanden einrichten – die Straße läuft dahinter mit. */
+/**
+ * Startseite: Luftbild der Straße, „Weihnachtsstraße“ als Überschrift und die Wahl – für mich oder
+ * für jemand anderen. Danach Schritt für Schritt einrichten, die Straße läuft dahinter mit.
+ */
 export default function CreatePage() {
   const [step, setStep] = useState<Step>('welcome')
+  const [audience, setAudience] = useState<Audience>('gift')
+  const forMe = audience === 'me'
+  const steps = stepsFor(audience)
+  /** Schritte mit Fortschrittspunkt (ohne Startseite und Abschluss). */
+  const counting = steps.slice(1, -1)
   const [recipientName, setRecipientName] = useState('')
   const [greeting, setGreeting] = useState('')
   const [snow, setSnow] = useState<SnowLocation>(HAMBURG)
@@ -96,7 +110,7 @@ export default function CreatePage() {
   }, [step])
 
   // Steht der Name fest (ab dem Gruß), kommt er aufs Straßenschild am Anfang.
-  const named = STEPS.indexOf(step) > STEPS.indexOf('name')
+  const named = steps.indexOf(step) > steps.indexOf('name')
   useEffect(() => {
     useStore.setState({ signName: named ? recipientName.trim() : '' })
   }, [named, recipientName])
@@ -114,25 +128,38 @@ export default function CreatePage() {
     }
   }, [snow])
 
-  const index = STEPS.indexOf(step)
+  const index = steps.indexOf(step)
   const go = (next: Step) => {
     setError(null)
     setStep(next)
   }
-  const back = () => go(STEPS[Math.max(index - 1, 0)])
-  const next = () => go(STEPS[Math.min(index + 1, STEPS.length - 1)])
+  const back = () => go(steps[Math.max(index - 1, 0)])
+  const next = () => go(steps[Math.min(index + 1, steps.length - 1)])
+  const start = (choice: Audience) => {
+    setAudience(choice)
+    go('name')
+  }
 
   async function create() {
     setBusy(true)
     setError(null)
     try {
-      const result = await createCalendar({ recipientName, greeting, mode, snow, turnstileToken: token ?? undefined })
+      const result = await createCalendar({
+        recipientName,
+        greeting: forMe ? '' : greeting,
+        mode,
+        snow,
+        turnstileToken: token ?? undefined,
+      })
       rememberOwnCalendar({
         id: result.id,
         adminToken: result.adminToken,
         recipientName: result.calendar.recipientName,
         createdAt: result.calendar.createdAt,
+        forMe,
       })
+      // Die eigene Straße: Ab jetzt führt die Startseite auf diesem Gerät dorthin.
+      if (forMe) rememberCalendar(result.id)
       setCreated(result)
       // Die Straße bleibt, wie sie ist: Was die Häuser freischalten (Glühweinstand, Staffelei …),
       // soll die beschenkte Person selbst entdecken.
@@ -152,19 +179,27 @@ export default function CreatePage() {
 
   const name = recipientName.trim()
   const canContinue = step !== 'name' || name.length > 0
-  const title = name ? `${name}s Weihnachtsstraße` : 'Deine Weihnachtsstraße'
+  const title = step === 'welcome' ? 'Weihnachtsstraße' : name ? `${name}s Weihnachtsstraße` : 'Deine Weihnachtsstraße'
+  const them = forMe ? 'dich' : name || 'sie'
 
   let content: ReactNode
   switch (step) {
     case 'welcome':
       content = (
         <>
-          <p className="wizard__eyebrow">Die Weihnachtsstraße</p>
-          <h2>Verschenke einen Adventskalender zum Spazierengehen</h2>
           <p className="wizard__text">
-            24 Häuser, 24 Minispiele und jeden Tag eine kleine Überraschung. In wenigen Schritten
-            baust du einen Adventskalender für deine Liebsten.
+            24 Häuser, 24 kleine Spiele und jeden Tag eine neue Überraschung. Für wen soll die Straße sein?
           </p>
+          <div className="wizard__choices">
+            <button type="button" className="choice" data-autofocus="" onClick={() => start('me')}>
+              <strong>Für mich</strong>
+              <span>Meine eigene Straße durch den Advent</span>
+            </button>
+            <button type="button" className="choice" onClick={() => start('gift')}>
+              <strong>Für jemand anderen</strong>
+              <span>Als Geschenk – mit Gruß und auf Wunsch mit echten Boxen</span>
+            </button>
+          </div>
           {scannedDay && (
             <p className="wizard__notice">
               Du hast den Code von Haus {scannedDay} gescannt. Öffne zuerst den Link zu deinem Kalender – das Haus
@@ -177,12 +212,12 @@ export default function CreatePage() {
     case 'name':
       content = (
         <>
-          <h2>Für wen ist die Straße?</h2>
+          <h2>{forMe ? 'Wie heißt du?' : 'Für wen ist die Straße?'}</h2>
           <input
-            aria-label="Name der beschenkten Person"
+            aria-label={forMe ? 'Dein Name' : 'Name der beschenkten Person'}
             required
             maxLength={60}
-            placeholder="z. B. Mia"
+            placeholder={forMe ? 'Dein Name' : 'z. B. Mia'}
             value={recipientName}
             onChange={(event) => setRecipientName(event.target.value)}
           />
@@ -209,7 +244,7 @@ export default function CreatePage() {
     case 'place':
       content = (
         <>
-          <h2>Wo schneit es für {name || 'sie'}?</h2>
+          <h2>Wo schneit es für {them}?</h2>
           <PlacePicker
             value={snow}
             onChange={(place) => {
@@ -240,9 +275,9 @@ export default function CreatePage() {
           <dl className="wizard__summary">
             <div>
               <dt>Für</dt>
-              <dd>{name}</dd>
+              <dd>{forMe ? `Dich (${name})` : name}</dd>
             </div>
-            {greeting.trim() && (
+            {!forMe && greeting.trim() && (
               <div>
                 <dt>Gruß</dt>
                 <dd>{greeting.trim()}</dd>
@@ -267,13 +302,13 @@ export default function CreatePage() {
       )
       break
     case 'done':
-      content = created && <Done created={created} />
+      content = created && <Done created={created} forMe={forMe} />
       break
   }
 
-  const counted = COUNTED.indexOf(step)
+  const counted = counting.indexOf(step)
   // Nach dem Ort (ausgesucht oder einfach weiter mit dem Vorschlag) bleibt das Schnee-o-Meter sichtbar.
-  const showMeter = placeChosen || index > STEPS.indexOf('place')
+  const showMeter = placeChosen || index > steps.indexOf('place')
 
   return (
     <main className="wizard">
@@ -286,22 +321,27 @@ export default function CreatePage() {
         </div>
       )}
 
-      <header className="wizard__title" data-meter={showMeter ? '' : undefined}>
+      <header
+        className="wizard__title"
+        data-meter={showMeter ? '' : undefined}
+        data-hero={step === 'welcome' ? '' : undefined}
+      >
         <h1>{title}</h1>
-        {greeting.trim() && step !== 'welcome' && step !== 'name' && <p>{greeting.trim()}</p>}
+        {step === 'welcome' && <p>Ein Adventskalender zum Spazierengehen</p>}
+        {!forMe && greeting.trim() && step !== 'welcome' && step !== 'name' && <p>{greeting.trim()}</p>}
       </header>
 
       <section ref={card} className="wizard__card" aria-label="Kalender einrichten" key={step}>
         {counted >= 0 && (
-          <ol className="wizard__dots" aria-label={`Schritt ${counted + 1} von ${COUNTED.length}`}>
-            {COUNTED.map((entry, position) => (
+          <ol className="wizard__dots" aria-label={`Schritt ${counted + 1} von ${counting.length}`}>
+            {counting.map((entry, position) => (
               <li key={entry} data-state={position < counted ? 'done' : position === counted ? 'current' : 'todo'} />
             ))}
           </ol>
         )}
         <form className="wizard__form" onSubmit={submit}>
           {content}
-          {step !== 'done' && (
+          {step !== 'done' && step !== 'welcome' && (
             <div className="wizard__nav">
               {index > 0 && (
                 <button type="button" className="button button--quiet" onClick={back} disabled={busy}>
@@ -311,12 +351,12 @@ export default function CreatePage() {
               <button
                 type="submit"
                 className="button"
-                data-autofocus={step === 'welcome' || step === 'mode' || step === 'review' ? '' : undefined}
+                data-autofocus={step === 'mode' || step === 'review' ? '' : undefined}
                 disabled={
                   !canContinue || busy || (step === 'review' && turnstileEnabled && !token)
                 }
               >
-                {step === 'welcome' ? "Los geht's" : step === 'review' ? (busy ? 'Wird gebaut …' : 'Straße bauen') : 'Weiter'}
+                {step === 'review' ? (busy ? 'Wird gebaut …' : 'Straße bauen') : 'Weiter'}
               </button>
             </div>
           )}
@@ -345,9 +385,42 @@ export default function CreatePage() {
   )
 }
 
-function Done({ created }: { created: Created }) {
+function Done({ created, forMe }: { created: Created; forMe: boolean }) {
   const { id, adminToken, calendar } = created
   const link = calendarUrl(id)
+  const print =
+    calendar.mode === 'physical' ? (
+      <p className="wizard__text">
+        Jetzt noch die 24 bunten Plättchen drucken (je 2,5 cm) und auf die Boxen 1–24 kleben.{' '}
+        <a href={printUrl(id, adminToken)} target="_blank" rel="noopener">
+          Druckbogen öffnen
+        </a>
+      </p>
+    ) : (
+      <p className="wizard__text">Ab dem 1. Dezember öffnet sich jeden Tag ein Haus von selbst.</p>
+    )
+  const admin = (
+    <CopyField
+      label="Dein Verwaltungs-Link"
+      value={adminUrl(id, adminToken)}
+      hint="Damit änderst du später alles. Gut aufheben, er lässt sich nicht wiederherstellen."
+    />
+  )
+
+  if (forMe) {
+    return (
+      <>
+        <p className="wizard__eyebrow">Geschafft 🎄</p>
+        <h2>Deine Straße steht!</h2>
+        <a className="button" href={link}>
+          Zu deiner Straße
+        </a>
+        {print}
+        <CopyField label="Link zu deiner Straße – auch für deine anderen Geräte" value={link} />
+        {admin}
+      </>
+    )
+  }
 
   return (
     <>
@@ -355,21 +428,8 @@ function Done({ created }: { created: Created }) {
       <h2>{calendar.recipientName}s Straße steht!</h2>
       <CopyField label="Link zum Verschenken" value={link} />
       <ShareButton url={link} recipientName={calendar.recipientName} />
-      <CopyField
-        label="Dein Verwaltungs-Link"
-        value={adminUrl(id, adminToken)}
-        hint="Nur für dich – damit änderst du später alles. Gut aufheben, er lässt sich nicht wiederherstellen."
-      />
-      {calendar.mode === 'physical' ? (
-        <p className="wizard__text">
-          Jetzt noch die 24 bunten Plättchen drucken (je 2,5 cm) und auf die Boxen 1–24 kleben.{' '}
-          <a href={printUrl(id, adminToken)} target="_blank" rel="noopener">
-            Druckbogen öffnen
-          </a>
-        </p>
-      ) : (
-        <p className="wizard__text">Ab dem 1. Dezember öffnet sich jeden Tag ein Haus von selbst.</p>
-      )}
+      {admin}
+      {print}
       <a className="link" href={link}>
         Straße ansehen
       </a>

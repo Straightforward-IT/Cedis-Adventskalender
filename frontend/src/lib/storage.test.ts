@@ -28,6 +28,7 @@ describe('Fortschritt speichern', () => {
       games: { 3: { moves: 7, solved: [1, 2] } },
       hintSeen: true,
       squirrels: 5,
+      names: { 'market-cat-box': 'Oskar' },
     }
     saveProgress(progress, storage)
     expect(loadProgress(storage)).toEqual(progress)
@@ -46,6 +47,7 @@ describe('Fortschritt speichern', () => {
       completed: { 5: '2026-12-05T10:00:00.000Z', 6: null },
       hintSeen: 'ja',
       squirrels: -3,
+      names: { 'balcony-cat': '  Minka  ', 'Böse Kennung!': 'X', 'market-cat-box': 7 },
     })
     expect(loadProgress(fakeStorage({ [KEY]: stored }))).toEqual({
       keys: { 5: 'WZ861Q6B7G' },
@@ -53,6 +55,7 @@ describe('Fortschritt speichern', () => {
       games: {},
       hintSeen: false,
       squirrels: 0,
+      names: { 'balcony-cat': 'Minka' },
     })
   })
 
@@ -75,7 +78,14 @@ describe('mergeProgress', () => {
       games: {},
       hintSeen: true,
       squirrels: 4,
+      names: {},
     })
+  })
+
+  it('übernimmt Tiernamen – der von diesem Gerät gewinnt, auch ein geleerter', () => {
+    const remote = { ...emptyProgress(), names: { 'market-cat-box': 'Oskar', 'balcony-cat': 'Minka' } }
+    const local = { ...emptyProgress(), names: { 'market-cat-box': 'Socke', 'balcony-cat': '' } }
+    expect(mergeProgress(remote, local).names).toEqual({ 'market-cat-box': 'Socke', 'balcony-cat': '' })
   })
 })
 
