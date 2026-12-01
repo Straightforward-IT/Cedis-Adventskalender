@@ -60,6 +60,8 @@ function syncScene(scene: StreetScene): () => void {
     if (
       state.unlockedDays !== previous?.unlockedDays ||
       state.progress !== previous?.progress ||
+      // Der Modus kommt erst mit dem Kalender vom Server – „nur digital“ braucht keine Schlüssel.
+      state.mode !== previous?.mode ||
       state.festiveLights !== previous?.festiveLights
     ) {
       const marked = highlightedDay(state)
