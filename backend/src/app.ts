@@ -68,8 +68,8 @@ export function createApp({
   now = () => new Date(),
 }: AppDependencies): Express {
   const legacy = legacyCalendar(config)
-  const keys = universalKeys(config.qrSecret)
-  const patterns = universalPatterns(config.qrSecret)
+  const keys = universalKeys()
+  const patterns = universalPatterns()
   const store = withLegacyCalendar(baseStore, legacy)
 
   const app = express()
@@ -284,7 +284,7 @@ export function createApp({
     const calendar = res.locals.calendar as CalendarRecord
     const body = (req.body ?? {}) as { code?: unknown; pattern?: unknown }
     const day =
-      body.pattern !== undefined ? dayForPattern(config.qrSecret, body.pattern) : dayForCode(config.qrSecret, body.code)
+      body.pattern !== undefined ? dayForPattern(body.pattern) : dayForCode(body.code)
     if (day === null) {
       res.status(403).json({ error: 'invalid_key' })
       return

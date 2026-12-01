@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest'
 import { createApp } from '../src/app.ts'
 import { mergeProgress, emptyProgress } from '../src/calendars.ts'
 import { loadConfig } from '../src/config.ts'
-import { dayForCode, dayForPattern, deriveKey, doorCodes, doorPatterns } from '../src/keys.ts'
+import { dayForCode, dayForPattern, deriveKey, derivedDoorCodes, doorCodes, doorPatterns } from '../src/keys.ts'
 import { createMemoryStore } from '../src/store.ts'
 import type { HumanVerifier } from '../src/turnstile.ts'
 
@@ -62,7 +62,7 @@ describe('Kalender anlegen', () => {
       expect(created.calendar.keys).toHaveLength(24)
       expect(created.calendar.keys).toEqual(other.calendar.keys)
       // Dieselben Schlüssel wie auf den schon gedruckten Codes des ersten Kalenders.
-      expect(created.calendar.keys[4]).toBe(doorCodes(SECRET)[4])
+      expect(created.calendar.keys[4]).toBe(doorCodes()[4])
       expect(created.calendar).toMatchObject({ recipientName: 'Mia', mode: 'physical', year: 2026 })
       // Koordinaten werden auf ca. 1 km gerundet.
       expect(created.calendar).toMatchObject({ snow: { label: 'München', lat: 48.14, lon: 11.58 } })
@@ -190,20 +190,21 @@ describe('Türen', () => {
 
 describe('Türcodes (10×10 Data Matrix)', () => {
   it('sind dreistellig, verschieden und stabil', () => {
-    const codes = doorCodes(SECRET)
+    const codes = doorCodes()
     expect(codes).toHaveLength(24)
     expect(new Set(codes).size).toBe(24)
     for (const code of codes) expect(code).toMatch(/^\d{3}$/)
-    expect(doorCodes(SECRET)).toEqual(codes)
-    expect(doorCodes('ein-ganz-anderes-geheimnis')).not.toEqual(codes)
-    expect(dayForCode(SECRET, codes[6])).toBe(7)
-    expect(dayForCode(SECRET, 'abc')).toBeNull()
+    // Der gedruckte Satz – fest und unabhängig von QR_SECRET.
+    expect(codes[0]).toBe('099')
+    expect(codes[23]).toBe('603')
+    expect(dayForCode(codes[6])).toBe(7)
+    expect(dayForCode('abc')).toBeNull()
   })
 
   it('verraten beim Scannen ihr Haus – und beachten das Datum', async () => {
     await withApi({}, async (call) => {
       const { id } = await create(call)
-      const codes = doorCodes(SECRET)
+      const codes = doorCodes()
       expect((await call(`/api/calendars/${id}/doors`, json('POST', { code: codes[2] }))).body).toEqual({ ok: true, day: 3, code: codes[2] })
       expect((await call(`/api/calendars/${id}/doors`, json('POST', { code: codes[9] }))).body).toEqual({
         error: 'locked',
@@ -218,17 +219,20 @@ describe('Türcodes (10×10 Data Matrix)', () => {
   it('öffnen das Haus – alte lange QR-Schlüssel gelten weiter', async () => {
     await withApi({}, async (call) => {
       const { id } = await create(call)
-      const code = doorCodes(SECRET)[3]
+      const code = doorCodes()[3]
       expect((await call(`/api/calendars/${id}/houses/4/unlock`, json('POST', { key: code }))).body).toEqual({ ok: true, day: 4 })
       expect((await call(`/api/calendars/${id}/houses/4/unlock`, json('POST', { key: deriveKey(SECRET, 4) }))).body).toEqual({ ok: true, day: 4 })
       expect((await call(`/api/calendars/${id}/houses/5/unlock`, json('POST', { key: code }))).body).toEqual({ error: 'invalid_key' })
+      // Bereits gespeicherte Schlüssel aus dem früher abgeleiteten Satz gelten weiter.
+      const earlier = derivedDoorCodes(SECRET)[3]
+      expect((await call(`/api/calendars/${id}/houses/4/unlock`, json('POST', { key: earlier }))).body).toEqual({ ok: true, day: 4 })
     })
   })
 })
 
 describe('Farbmuster der Plättchen', () => {
   it('sind ausgewogen, weit voneinander entfernt und stabil', () => {
-    const patterns = doorPatterns(SECRET)
+    const patterns = doorPatterns()
     expect(patterns).toHaveLength(24)
     for (const pattern of patterns) {
       expect(pattern).toMatch(/^[RGYW]{12}$/)
@@ -240,29 +244,30 @@ describe('Farbmuster der Plättchen', () => {
         expect(distance).toBeGreaterThanOrEqual(6)
       }
     }
-    expect(doorPatterns('ein-ganz-anderes-geheimnis')).not.toEqual(patterns)
+    // Die gedruckten Plättchen – fest und unabhängig von QR_SECRET.
+    expect(patterns[0]).toBe('RYRRWYWGGYWG')
   })
 
   it('verzeiht bis zu zwei falsch gelesene Felder', () => {
-    const pattern = doorPatterns(SECRET)[9]
+    const pattern = doorPatterns()[9]
     const flip = (p: string, i: number) => p.slice(0, i) + (p[i] === 'R' ? 'G' : 'R') + p.slice(i + 1)
-    expect(dayForPattern(SECRET, pattern)).toBe(10)
-    expect(dayForPattern(SECRET, flip(flip(pattern, 0), 7))).toBe(10)
-    expect(dayForPattern(SECRET, 'RRRRRRRRRRRR')).toBeNull()
-    expect(dayForPattern(SECRET, 'kaputt')).toBeNull()
+    expect(dayForPattern(pattern)).toBe(10)
+    expect(dayForPattern(flip(flip(pattern, 0), 7))).toBe(10)
+    expect(dayForPattern('RRRRRRRRRRRR')).toBeNull()
+    expect(dayForPattern('kaputt')).toBeNull()
   })
 
   it('öffnet über die Nachschlage-Adresse das richtige Haus', async () => {
     await withApi({}, async (call) => {
       const { id, adminToken } = await create(call)
       const admin = await call(`/api/calendars/${id}/admin`, { headers: { Authorization: `Bearer ${adminToken}` } })
-      expect(admin.body.calendar.patterns).toEqual(doorPatterns(SECRET))
-      const pattern = doorPatterns(SECRET)[1]
+      expect(admin.body.calendar.patterns).toEqual(doorPatterns())
+      const pattern = doorPatterns()[1]
       const found = await call(`/api/calendars/${id}/doors`, json('POST', { pattern }))
-      expect(found.body).toEqual({ ok: true, day: 2, code: doorCodes(SECRET)[1] })
+      expect(found.body).toEqual({ ok: true, day: 2, code: doorCodes()[1] })
       const unlock = await call(`/api/calendars/${id}/houses/2/unlock`, json('POST', { key: found.body.code }))
       expect(unlock.body).toEqual({ ok: true, day: 2 })
-      expect((await call(`/api/calendars/${id}/doors`, json('POST', { pattern: doorPatterns(SECRET)[11] }))).body.error).toBe('locked')
+      expect((await call(`/api/calendars/${id}/doors`, json('POST', { pattern: doorPatterns()[11] }))).body.error).toBe('locked')
     })
   })
 })

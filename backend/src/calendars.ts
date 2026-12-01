@@ -45,10 +45,10 @@ export function randomId(length = CALENDAR_ID_LENGTH): string {
 
 /**
  * Die 24 Türcodes – für alle Kalender dieselben: Der Code von Haus 5 öffnet Haus 5 in jeder
- * Weihnachtsstraße. Sie stammen aus QR_SECRET und ändern sich nie, solange es gleich bleibt.
+ * Weihnachtsstraße. Fest vorgegeben (der gedruckte Satz), unabhängig von QR_SECRET.
  */
-export function universalKeys(secret: string): string[] {
-  return doorCodes(secret)
+export function universalKeys(): readonly string[] {
+  return doorCodes()
 }
 
 export function newAdminToken(): { token: string; hash: string } {
@@ -239,6 +239,6 @@ export function adminView(record: CalendarRecord, keys: readonly string[], patte
   return { ...publicView(record), keys, patterns, rewards: record.rewards, createdAt: record.createdAt.toISOString() }
 }
 
-export function universalPatterns(secret: string): string[] {
-  return doorPatterns(secret)
+export function universalPatterns(): readonly string[] {
+  return doorPatterns()
 }
