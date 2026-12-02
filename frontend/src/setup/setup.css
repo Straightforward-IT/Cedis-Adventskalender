@@ -192,6 +192,20 @@
   font-size: 0.92rem;
 }
 
+.mode__badge {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--berry);
+  color: #fff;
+  font-size: 0.72rem;
+  font-style: normal;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  vertical-align: 2px;
+}
+
 .copy {
   display: flex;
   gap: 8px;

@@ -74,16 +74,17 @@ export function PlacePicker({ value, onChange }: { value: SnowLocation; onChange
   )
 }
 
-const MODES: { value: CalendarMode; title: string; text: string }[] = [
+const MODES: { value: CalendarMode; title: string; text: string; recommended?: boolean }[] = [
+  {
+    value: 'digital',
+    title: 'Nur digital',
+    recommended: true,
+    text: 'Kein Basteln nötig: Jeden Tag öffnet sich ein Haus von selbst. Du kannst später jederzeit auf Plättchen & Boxen umsteigen.',
+  },
   {
     value: 'physical',
     title: 'Mit Plättchen & Boxen',
     text: 'Du druckst 24 bunte Plättchen (2,5 cm) aus und klebst sie auf echte Geschenk-Boxen. Ein Haus öffnet sich erst, wenn sein Plättchen in der App gescannt wird.',
-  },
-  {
-    value: 'digital',
-    title: 'Nur digital',
-    text: 'Kein Basteln nötig: Jeden Tag öffnet sich ein Haus von selbst. Du kannst später jederzeit auf Plättchen & Boxen umsteigen.',
   },
 ]
 
@@ -101,7 +102,10 @@ export function ModeChoice({ value, onChange }: { value: CalendarMode; onChange(
             onChange={() => onChange(mode.value)}
           />
           <span>
-            <strong>{mode.title}</strong>
+            <strong>
+              {mode.title}
+              {mode.recommended && <em className="mode__badge">Empfohlen</em>}
+            </strong>
             <span>{mode.text}</span>
           </span>
         </label>

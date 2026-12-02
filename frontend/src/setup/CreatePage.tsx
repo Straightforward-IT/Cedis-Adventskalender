@@ -89,7 +89,7 @@ export default function CreatePage() {
   const [snow, setSnow] = useState<SnowLocation>(HAMBURG)
   /** Ein Ort wurde ausgesucht – ab dann steht das Schnee-o-Meter oben rechts, wie im Kalender. */
   const [placeChosen, setPlaceChosen] = useState(false)
-  const [mode, setMode] = useState<CalendarMode>('physical')
+  const [mode, setMode] = useState<CalendarMode>('digital')
   const [token, setToken] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
