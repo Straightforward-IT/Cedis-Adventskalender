@@ -225,3 +225,21 @@ describe('unbekannte Pfade', () => {
     })
   })
 })
+
+describe('GET /api/dev/stats', () => {
+  it('ist in Produktion ohne STATS_TOKEN gesperrt', async () => {
+    await withApi({}, async (call) => {
+      expect((await call('/api/dev/stats')).status).toBe(404)
+    })
+  })
+
+  it('verlangt das Token und liefert dann die Zahlen', async () => {
+    await withApi({ env: { STATS_TOKEN: 'geheim' } }, async (call) => {
+      expect((await call('/api/dev/stats')).status).toBe(401)
+      const { status, body } = await call('/api/dev/stats', { headers: { Authorization: 'Bearer geheim' } })
+      expect(status).toBe(200)
+      expect(body.calendars.total).toBe(0)
+      expect(body.perHouse).toHaveLength(24)
+    })
+  })
+})

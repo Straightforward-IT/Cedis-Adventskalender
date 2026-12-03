@@ -14,6 +14,12 @@ export default defineConfig({
     // In der Entwicklung läuft das Backend lokal; im Betrieb zeigt VITE_API_URL auf Heroku.
     proxy: {
       '/api': process.env.BACKEND_URL ?? 'http://localhost:2412',
+      // Für /dev/stats: die Zahlen der Produktion auch lokal ansehen (ohne CORS-Freigabe für localhost).
+      '/prod-api': {
+        target: process.env.PROD_BACKEND_URL ?? 'https://cedis-adventskalender-2500ece77636.herokuapp.com',
+        changeOrigin: true,
+        rewrite: (path) => path.replace(/^\/prod-api/, '/api'),
+      },
     },
     // Erlaubt das Testen auf dem Handy über einen Cloudflare-Tunnel (siehe README).
     allowedHosts: ['.trycloudflare.com'],

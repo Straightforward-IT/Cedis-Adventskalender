@@ -20,7 +20,7 @@ export const HOUSE_STATUSES: Record<HouseStatus, string> = {
 
 export type PreviewScreen = keyof typeof SCREENS
 export type PreviewRoute =
-  | { kind: 'index' | 'not-found' }
+  | { kind: 'index' | 'not-found' | 'stats' }
   | {
       kind: 'screen'
       screen: PreviewScreen
@@ -50,6 +50,7 @@ function moonDayFrom(value: string | null, fallback: number): number {
 export function parsePreviewRoute(url: URL): PreviewRoute {
   const path = url.pathname.replace(/\/$/, '')
   if (path === '/dev') return { kind: 'index' }
+  if (path === '/dev/stats') return { kind: 'stats' }
   const match = /^\/dev\/([a-z]+)(?:\/([1-9]\d*))?$/.exec(path)
   if (!match || !Object.hasOwn(SCREENS, match[1])) return { kind: 'not-found' }
   const screen = match[1] as PreviewScreen

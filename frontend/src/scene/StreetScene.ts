@@ -874,8 +874,12 @@ export class StreetScene {
   private createDoorLight(): DoorLight {
     const texture = createDoorLightTexture()
     const portalGeometry = new THREE.PlaneGeometry(DOOR_WIDTH, DOOR_HEIGHT)
-    const portalMaterial = new THREE.MeshBasicMaterial({ map: texture, fog: false })
+    // Die Lichtfläche schreibt keine Tiefe: Der Schein davor liegt nur 5 mm vor ihr, und mit der
+    // gröberen Tiefe mancher Handys verlor er dort mal den Tiefentest, mal nicht – das Licht flackerte.
+    // Gezeichnet wird sie nach allem Festen (renderOrder), so verdecken Fassade und Türblatt sie trotzdem richtig.
+    const portalMaterial = new THREE.MeshBasicMaterial({ map: texture, fog: false, depthWrite: false })
     const portal = new THREE.Mesh(portalGeometry, portalMaterial)
+    portal.renderOrder = 1
     portal.position.set(0, DOOR_HEIGHT / 2, 0.02)
 
     const builder = new Builder()
@@ -891,7 +895,9 @@ export class StreetScene {
 
     this.disposables.push(texture, portalGeometry, portalMaterial, flareGeometry, flare)
     const group = new THREE.Group()
-    group.add(portal, new THREE.Mesh(flareGeometry, flare))
+    const glow = new THREE.Mesh(flareGeometry, flare)
+    glow.renderOrder = 2
+    group.add(portal, glow)
     group.visible = false
     return { group, portal, flare }
   }
@@ -2724,9 +2730,9 @@ export class StreetScene {
               })
             : new THREE.MeshBasicMaterial({ map: texture, color: '#f4eef6' })
           stop.photo = new THREE.Mesh(this.photoGeometry, material)
-          // Erst nach dem Lichtschein hinter der Tür zeichnen (der es sonst überstrahlt),
+          // Erst nach dem Lichtschein hinter der Tür zeichnen (renderOrder 2, der es sonst überstrahlt),
           // aber vor Schnee und Funkeln (renderOrder 5 und mehr), die davor fallen.
-          if (stop.opaqueDoor) stop.photo.renderOrder = 1
+          if (stop.opaqueDoor) stop.photo.renderOrder = 3
           const { x, y, z } = stop.photoAnchor
           stop.photo.position.set(x, y, z)
           stop.group.add(stop.photo)

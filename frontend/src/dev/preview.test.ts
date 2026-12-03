@@ -30,6 +30,7 @@ describe('Dev-Routen', () => {
 
   it('liest Übersicht, Tagesgrenzen, Zustände und Wiederholung', () => {
     expect(routeFor('/dev/')).toEqual({ kind: 'index' })
+    expect(routeFor('/dev/stats')).toEqual({ kind: 'stats' })
     expect(routeFor('/dev/game/24?completed=true')).toMatchObject({ kind: 'screen', day: 24, completedBefore: true })
     expect(routeFor('/dev/house/1?status=locked')).toMatchObject({ kind: 'screen', day: 1, status: 'locked' })
     expect(routeFor('/dev/tree')).toMatchObject({ kind: 'screen', screen: 'tree' })

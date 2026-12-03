@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import StatsPage from './StatsPage.tsx'
 import App from '../App.tsx'
 import { DEFAULT_CALENDAR_YEAR, TOTAL_DAYS } from '../lib/calendar.ts'
 import { PREVIEW_KEY, useGameSkip } from '../lib/devPreview.ts'
@@ -23,6 +24,15 @@ function Overview() {
         <h1>Alles an einem Ort ausprobieren.</h1>
         <p>Öffne einen Screen direkt oder springe in eines der 24 Spiele. Der gewählte Tag ist „heute“ – alle Häuser davor gelten als gelöst, samt ihren Spuren auf der Straße (ohne Selfies).</p>
       </div>
+      <section aria-labelledby="preview-stats">
+        <h2 id="preview-stats">Statistik</h2>
+        <div className="dev-preview__grid">
+          <a className="dev-preview__card" href="/dev/stats">
+            <strong>Zahlen &amp; Nutzung</strong>
+            <span>/dev/stats</span>
+          </a>
+        </div>
+      </section>
       <section aria-labelledby="preview-screens">
         <h2 id="preview-screens">Screens & Abläufe</h2>
         <div className="dev-preview__grid">
@@ -263,7 +273,7 @@ export default function DevPreview() {
           DEV ▾
         </button>
       )}
-      {route.kind === 'index' ? <Overview /> : route.kind === 'not-found' ? (
+      {route.kind === 'index' ? <Overview /> : route.kind === 'stats' ? <StatsPage /> : route.kind === 'not-found' ? (
         <main className="dev-preview__index">
           <h1>Diese Vorschau gibt es nicht.</h1>
           <p>Wähle einen Screen und einen Tag zwischen 1 und 24.</p>

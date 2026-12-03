@@ -33,6 +33,7 @@ import { HAMBURG, isValidLocation } from './snow.ts'
 import type { SnowService } from './snow.ts'
 import { createMemoryStore, withLegacyCalendar } from './store.ts'
 import type { CalendarStore } from './store.ts'
+import { buildStats } from './stats.ts'
 import { createTurnstileVerifier } from './turnstile.ts'
 import type { HumanVerifier } from './turnstile.ts'
 
@@ -210,6 +211,17 @@ export function createApp({
     }
     return reward
   }
+
+  // --- Statistik (für /dev/stats) -----------------------------------------------------
+
+  app.get('/api/dev/stats', async (req, res) => {
+    const token = /^Bearer\s+(.+)$/i.exec(req.get('authorization') ?? '')?.[1]?.trim()
+    if (config.statsToken ? token !== config.statsToken : config.isProduction) {
+      res.status(config.statsToken ? 401 : 404).json({ error: config.statsToken ? 'unauthorized' : 'not_found' })
+      return
+    }
+    res.json(buildStats(await store.stats(), now()))
+  })
 
   // --- Kalender anlegen und verwalten -------------------------------------------------
 

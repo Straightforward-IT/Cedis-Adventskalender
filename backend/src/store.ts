@@ -14,8 +14,23 @@ export interface CalendarStore {
   getProgress(id: string): Promise<ProgressData | null>
   /** Führt den Stand mit dem gespeicherten zusammen und liefert das Ergebnis. */
   mergeProgress(id: string, incoming: ProgressData): Promise<ProgressData>
+  /** Rohdaten für die Statistikseite. */
+  stats(): Promise<StatsSource>
   ping(): Promise<boolean>
   close(): Promise<void>
+}
+
+/** Alle Kalender (ohne Verwaltungs-Schlüssel) und alle Spielstände – für die Statistikseite. */
+export interface StatsSource {
+  calendars: Omit<CalendarRecord, 'adminTokenHash'>[]
+  progress: (ProgressData & { id: string; updatedAt: Date | null })[]
+}
+
+/** Der Verwaltungs-Schlüssel (auch als Hash) verlässt den Server nie über die Statistik. */
+function withoutToken(record: CalendarRecord): Omit<CalendarRecord, 'adminTokenHash'> {
+  const copy: Partial<CalendarRecord> = { ...record }
+  delete copy.adminTokenHash
+  return copy as Omit<CalendarRecord, 'adminTokenHash'>
 }
 
 const clone = <T>(value: T): T => structuredClone(value)
@@ -49,6 +64,12 @@ export function createMemoryStore(): CalendarStore {
       const merged = mergeProgress(progress.get(id) ?? emptyProgress(), incoming)
       progress.set(id, clone(merged))
       return merged
+    },
+    async stats() {
+      return {
+        calendars: [...calendars.values()].map((record) => withoutToken(clone(record))),
+        progress: [...progress].map(([id, p]) => ({ ...clone(p), id, updatedAt: null })),
+      }
     },
     async ping() {
       return true
@@ -152,6 +173,16 @@ export function createMongoStore(uri: string): CalendarStore {
         if (result.matchedCount === 1) return merged
       }
       throw new Error('Fortschritt konnte nicht gespeichert werden (zu viele gleichzeitige Änderungen)')
+    },
+    async stats() {
+      const [calendarDocs, progressDocs] = await Promise.all([
+        calendars.find({}, { projection: { adminTokenHash: 0 } }).sort({ createdAt: -1 }).toArray(),
+        progress.find({}).toArray(),
+      ])
+      return {
+        calendars: calendarDocs.map((doc) => withoutToken(toRecord(doc))),
+        progress: progressDocs.map((doc) => ({ ...toProgress(doc), id: doc._id, updatedAt: doc.updatedAt ?? null })),
+      }
     },
     async ping() {
       try {

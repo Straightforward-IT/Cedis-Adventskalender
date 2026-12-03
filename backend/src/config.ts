@@ -21,6 +21,8 @@ export interface Config {
   /** ID des bisherigen Kalenders, dessen Schlüssel aus QR_SECRET stammen. Leer = keiner. */
   legacyCalendarId: string | null
   legacyRecipientName: string
+  /** Schlüssel für /api/dev/stats. Ohne Angabe ist die Statistik nur außerhalb der Produktion erreichbar. */
+  statsToken: string | null
 }
 
 export const DEFAULT_CALENDAR_YEAR = 2026
@@ -129,5 +131,6 @@ export function loadConfig(env: Env = process.env): Config {
     turnstileSecret: env.TURNSTILE_SECRET?.trim() || null,
     legacyCalendarId,
     legacyRecipientName: env.LEGACY_RECIPIENT_NAME?.trim() ?? '',
+    statsToken: env.STATS_TOKEN?.trim() || null,
   }
 }

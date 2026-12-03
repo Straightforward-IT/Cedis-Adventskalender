@@ -930,7 +930,8 @@ class HouseBuilder {
     for (const side of [-1, 1]) {
       solid.box(doorX + side * (half + 0.2), 0.12, 0.36, 0.34, 0.07, 0.6, this.snow)
     }
-    halo.quad(doorX, 0.11, 0.9, 2.2, 1.6, haloOf(col(WINDOW_HALO), 0.16), { x: -Math.PI / 2 }, this.interiorGlow())
+    // Gut 2 cm über der Stufe (Oberkante 0,10) – knapp darüber flimmerte der Schein auf Handys.
+    halo.quad(doorX, 0.125, 0.9, 2.2, 1.6, haloOf(col(WINDOW_HALO), 0.16), { x: -Math.PI / 2 }, this.interiorGlow())
 
     this.doorLeaf()
 
