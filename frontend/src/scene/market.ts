@@ -72,6 +72,17 @@ const CAT_GIFT_RADIUS = 3.0
 const TRACK_RADIUS = 4.9
 /** Hier schlendern Wichtel um den Markt. */
 const STROLL_RADIUS = 11.9
+/** So weit (Winkel) reicht der Holzsteg zu beiden Seiten der Straßenachse – Fahrbahn samt Bordstein. */
+const DECK_ANGLE = Math.asin((ROAD_WIDTH / 2 + 0.6) / MARKET_WALK_RADIUS)
+/** Oberkante der Bohlen. */
+const DECK_HEIGHT = 0.15
+/** Wie hoch steht, wer bei `angle` über den Rundweg läuft? Am Steg ein kurzer Tritt hinauf. */
+function walkHeight(angle: number): number {
+  const ramp = 0.3 / MARKET_WALK_RADIUS
+  const off = Math.abs(Math.atan2(Math.sin(angle), Math.cos(angle)))
+  const t = Math.min(1, Math.max(0, (DECK_ANGLE + ramp - off) / ramp))
+  return DECK_HEIGHT * t * t * (3 - 2 * t)
+}
 /** Masten des Lichterzelts. */
 const POLE_RADIUS = 17.8
 const POLE_HEIGHT = 4.9
@@ -281,8 +292,7 @@ export function createMarket(options: MarketOptions): Market {
     const ring = new THREE.RingGeometry(inner, outer, 120)
     solid.shape(ring, center.x, 0.024, center.z, 1, BED, FLAT)
     ring.dispose()
-    // So weit (Winkel) reicht der Steg zu beiden Seiten der Straßenachse – Fahrbahn samt Bordstein.
-    const deckAngle = Math.asin((ROAD_WIDTH / 2 + 0.6) / pathRadius)
+    const deckAngle = DECK_ANGLE
     const onDeck = (angle: number) => Math.abs(Math.atan2(Math.sin(angle), Math.cos(angle))) < deckAngle
     for (let i = 0, count = Math.round(Math.PI * (outer * outer - inner * inner) * 8); i < count; i++) {
       const radius = Math.sqrt(wood.range(inner * inner, outer * outer))
@@ -294,7 +304,7 @@ export function createMarket(options: MarketOptions): Market {
 
     // Holzsteg über die Straße: Bohlen quer zur Laufrichtung, darunter drei gebogene Balken
     {
-      const deck = 0.15
+      const deck = DECK_HEIGHT
       const width = outer - inner + 0.1
       const planks = Math.round((2 * deckAngle * pathRadius) / 0.26)
       for (const radius of [inner + 0.25, pathRadius, outer - 0.25]) {
@@ -958,6 +968,7 @@ export function createMarket(options: MarketOptions): Market {
       s.body.rotation.x = 0
     }
     s.root.position.copy(at(s.angle, 10.6))
+    s.root.position.y += walkHeight(s.angle)
     // Läuft in Laufrichtung des Rundgangs (zu kleiner werdenden Winkeln) – das Gesicht zeigt nach vorn.
     s.root.rotation.y = facingOutward(s.angle) - Math.PI / 2
     s.body.position.y = Math.abs(Math.sin(s.hop * Math.PI)) * 0.1
@@ -1135,9 +1146,68 @@ export function createMarket(options: MarketOptions): Market {
     held: false,
   }
 
-  const residents = [counterCat.root, boxCat.root, counterSquirrel, hopperRoot]
+  // Noch drei Eichhörnchen: eins fährt Riesenrad, eins sitzt oben auf der Lebkuchenbude,
+  // eins reist auf den Geschenken im Anhänger der Eisenbahn mit.
+  const squirrelOf = (scale: number) => {
+    const root = new THREE.Group()
+    const body = new THREE.Group()
+    body.add(new THREE.Mesh(squirrelGeometry, solidMaterial))
+    body.scale.setScalar(scale)
+    root.add(body)
+    return { root, body }
+  }
+  // Ein Pärchen in der Gondel gegenüber der des Mondstaub-Manns: nebeneinander auf der Bank,
+  // ein wenig einander zugewandt.
+  const wheelCouple = [-1, 1].map((side) => {
+    const squirrel = squirrelOf(0.25)
+    squirrel.root.position.set(side * 0.17, -0.87, -0.02)
+    squirrel.root.rotation.y = -side * 0.45
+    wheel.passengers[6].add(squirrel.root)
+    return squirrel
+  })
+  const roofSquirrel = squirrelOf(0.36)
+  // Oben auf dem First der Lebkuchenbude, ein Stück hinter der Giebelzier
+  roofSquirrel.root.position.set(0.15, STALL.ridge + 0.13, -0.25)
+  const roofHolder = place(new THREE.Group(), SPOTS.lebkuchen.angle, SPOTS.lebkuchen.radius, Math.PI)
+  roofHolder.add(roofSquirrel.root)
+  group.add(roofHolder)
+  const trainSquirrel = squirrelOf(0.22)
+  // Ganz hinten im letzten Wagen, hinter dem Schneemann auf dem Schnee – mit Blick in Fahrtrichtung
+  trainSquirrel.root.position.set(-0.24, 0.42, 0)
+  trainSquirrel.root.rotation.y = Math.PI / 2
+  train.passenger.add(trainSquirrel.root)
+  const driverSquirrel = squirrelOf(0.2)
+  // Lokführer: steht im Führerstand auf einer Kiste und schaut vorn aus dem Fenster
+  driverSquirrel.root.position.set(-0.25, 0.42, 0.1)
+  driverSquirrel.root.rotation.y = Math.PI / 2
+  const crateGeometry = new THREE.BoxGeometry(0.14, 0.12, 0.14)
+  const crateColor = new THREE.Color('#8a5a3b')
+  crateGeometry.setAttribute('color', new THREE.Float32BufferAttribute(Array.from({ length: crateGeometry.attributes.position.count }, () => [crateColor.r, crateColor.g, crateColor.b]).flat(), 3))
+  geometries.push(crateGeometry)
+  const driverCrate = new THREE.Mesh(crateGeometry, solidMaterial)
+  driverCrate.position.set(-0.25, 0.36, 0.1)
+  train.cab.add(driverCrate, driverSquirrel.root)
+  const travellers = [...wheelCouple, roofSquirrel, trainSquirrel, driverSquirrel]
+
+  const residents = [counterCat.root, boxCat.root, counterSquirrel, hopperRoot, ...travellers.map((s) => s.root)]
 
   const updateResidents = (dt: number, t: number) => {
+    // Die drei Ausflügler: knabbern, schauen sich um, hüpfen ab und zu auf der Stelle.
+    travellers.forEach(({ body }, index) => {
+      const phase = t + index * 2.3
+      // Das Pärchen schaut gemeinsam in die Ferne und lehnt sich ab und zu aneinander.
+      if (index < 2) {
+        const side = index === 0 ? -1 : 1
+        const snuggle = Math.max(0, Math.sin(t * 0.5)) ** 4
+        body.rotation.y = Math.sin(t * 0.35) * 0.25
+        body.rotation.z = -side * 0.18 * snuggle
+        body.position.y = 0
+        return
+      }
+      body.rotation.y = Math.sin(phase * 0.6) * 0.5
+      body.rotation.x = Math.max(0, Math.sin(phase * 2.1)) ** 6 * -0.18
+      body.position.y = Math.max(0, Math.sin(phase * 0.9)) ** 14 * 0.06
+    })
     for (const cat of cats) {
       const speed = cat.excited ? 3.2 : 1.3
       cat.tail.rotation.y = Math.sin(t * speed + cat.phase) * (cat.excited ? 0.6 : 0.45) + Math.max(0, Math.sin(t * 0.37 + cat.phase)) ** 8 * Math.sin(t * 14) * 0.25
@@ -1258,6 +1328,7 @@ export function createMarket(options: MarketOptions): Market {
       const radius = STROLL_RADIUS + Math.sin(walker.angle * 3 + walker.look) * 0.25
       const position = at(walker.angle, radius)
       walker.root.position.copy(position)
+      walker.root.position.y += walkHeight(walker.angle)
       const heading = { x: Math.sin(walker.angle) * walker.direction, z: Math.cos(walker.angle) * walker.direction }
       walker.root.rotation.y = Math.atan2(heading.x, heading.z)
       walker.body.position.y = Math.abs(Math.sin(walker.stride)) * 0.06
@@ -1522,6 +1593,62 @@ export function createMarket(options: MarketOptions): Market {
         label: 'Ein Kakao fürs Eichhörnchen, bitte!',
         object: counterSquirrel,
         view: critterView(counterSquirrel, () => SPOTS.gluehwein.angle, 0.3, 2.6),
+      })
+      wheelCouple.forEach((squirrel, index) => {
+        list.push({
+          id: index === 0 ? 'market-squirrel-wheel' : 'market-squirrel-wheel-2',
+          label: 'Eichhörnchen-Pärchen im Riesenrad',
+          object: squirrel.root,
+          nameable: true,
+          pickBonus: 2,
+          view: (out) => {
+            // Beide im Bild: auf die Mitte der Bank schauen
+            wheel.passengers[6].getWorldPosition(out.target)
+            out.target.y -= 0.7
+            // Gerade von vorn (von der Seite des Baums) in die Gondel schauen
+            const { x, z } = outward(SPOTS.wheel.angle)
+            out.position.set(out.target.x - x * 3.2, out.target.y + 0.35, out.target.z - z * 3.2)
+            out.fov = 32
+          },
+        })
+      })
+      list.push({
+        id: 'market-squirrel-roof',
+        label: 'Eichhörnchen auf dem Budendach',
+        object: roofSquirrel.root,
+        nameable: true,
+        pickBonus: 1,
+        view: critterView(roofSquirrel.root, () => SPOTS.lebkuchen.angle, 0.25, 3.2, 38),
+      })
+      list.push({
+        id: 'market-squirrel-train',
+        label: 'Eichhörnchen fährt Eisenbahn',
+        object: trainSquirrel.root,
+        nameable: true,
+        pickBonus: 1,
+        view: (out) => {
+          trainSquirrel.root.getWorldPosition(out.target)
+          out.target.y += 0.15
+          const { x, z } = { x: out.target.x - center.x, z: out.target.z - center.z }
+          const length = Math.hypot(x, z) || 1
+          out.position.set(out.target.x + (x / length) * 2.2, out.target.y + 0.8, out.target.z + (z / length) * 2.2)
+          out.fov = 36
+        },
+      })
+      list.push({
+        id: 'market-squirrel-driver',
+        label: 'Eichhörnchen als Lokführer',
+        object: driverSquirrel.root,
+        nameable: true,
+        pickBonus: 1,
+        view: (out) => {
+          driverSquirrel.root.getWorldPosition(out.target)
+          out.target.y += 0.15
+          const { x, z } = { x: out.target.x - center.x, z: out.target.z - center.z }
+          const length = Math.hypot(x, z) || 1
+          out.position.set(out.target.x + (x / length) * 2.2, out.target.y + 0.8, out.target.z + (z / length) * 2.2)
+          out.fov = 36
+        },
       })
       list.push({
         id: 'market-squirrel-hopper',

@@ -299,6 +299,8 @@ function buildGondola(): THREE.BufferGeometry {
 export interface FerrisWheel extends Ride {
   /** Fährt in der ersten Gondel mit – dort sitzt nach Haus 5 der Mondstaub-Mann. */
   passenger: THREE.Group
+  /** Je Gondel eine Gruppe, die mitfährt (Ursprung am Drehpunkt der Gondel, hängt senkrecht). */
+  passengers: THREE.Group[]
   /** Wo man in Gondel `index` sitzt (Weltkoordinaten, Augenhöhe) – zum Mitfahren. */
   seat(index: number, out: THREE.Vector3): THREE.Vector3
 }
@@ -377,8 +379,12 @@ export function createFerrisWheel(materials: RideMaterials): FerrisWheel {
   gondolas.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, hub, 0), rim + 2)
   group.add(gondolas)
 
-  const passenger = new THREE.Group()
-  group.add(passenger)
+  const passengers = Array.from({ length: WHEEL.gondolas }, () => {
+    const rider = new THREE.Group()
+    group.add(rider)
+    return rider
+  })
+  const passenger = passengers[0]
 
   const matrix = new THREE.Matrix4()
   const position = new THREE.Vector3()
@@ -394,10 +400,8 @@ export function createFerrisWheel(materials: RideMaterials): FerrisWheel {
       position.set(Math.cos(angle) * rim, hub + Math.sin(angle) * rim, 0)
       rotation.setFromAxisAngle(axis, Math.sin(time * 1.3 + i * 1.7) * 0.05)
       gondolas.setMatrixAt(i, matrix.compose(position, rotation, one))
-      if (i === 0) {
-        passenger.position.copy(position)
-        passenger.quaternion.copy(rotation)
-      }
+      passengers[i].position.copy(position)
+      passengers[i].quaternion.copy(rotation)
     }
     gondolas.instanceMatrix.needsUpdate = true
   }
@@ -405,6 +409,7 @@ export function createFerrisWheel(materials: RideMaterials): FerrisWheel {
   return {
     group,
     passenger,
+    passengers,
     update(dt, time, power) {
       spin -= dt * 0.11 * power * boost.factor(dt)
       place(time)
@@ -473,9 +478,16 @@ function addLocomotive(b: Builders): void {
   solid.cylinder(0.36, 0.66, 0, 0.06, 0.09, 0.22, 10, black)
   solid.cylinder(0.36, 0.78, 0, 0.1, 0.1, 0.04, 10, gold)
   solid.sphere(0.08, 0.6, 0, 0.08, 0.07, 0.08, gold)
-  solid.box(-0.33, 0.52, 0, 0.36, 0.52, 0.46, red)
-  solid.box(-0.33, 0.8, 0, 0.48, 0.05, 0.54, black)
-  for (const side of [-1, 1]) solid.box(-0.33, 0.6, side * 0.232, 0.2, 0.16, 0.01, col('#ffe6b0'))
+  // Offener Führerstand: Brüstung, Eckpfosten und Dach – man sieht, wer drinnen lenkt.
+  solid.box(-0.33, 0.25, 0, 0.36, 0.02, 0.44, col(WOOD_DARK))
+  solid.box(-0.17, 0.54, 0, 0.04, 0.56, 0.46, red)
+  for (const side of [-1, 1]) {
+    solid.box(-0.35, 0.38, side * 0.21, 0.32, 0.26, 0.04, red)
+    solid.box(-0.49, 0.64, side * 0.21, 0.04, 0.36, 0.04, red)
+    solid.box(-0.35, 0.51, side * 0.215, 0.32, 0.025, 0.05, gold)
+  }
+  for (const side of [-1, 1]) solid.box(-0.14, 0.6, side * 0.12, 0.01, 0.14, 0.12, col('#ffe6b0'))
+  solid.box(-0.33, 0.84, 0, 0.48, 0.05, 0.54, black)
   solid.box(0.57, 0.14, 0, 0.1, 0.1, 0.4, red, { z: 0.5 })
   const lamp = col('#fff3c4')
   const light = { phase: rnd.range(0, 60), twinkle: 0, interior: 1 }
@@ -520,7 +532,14 @@ function addWagon(b: Builders, kind: number): void {
   }
 }
 
-export function createTrain(materials: RideMaterials, radius: number): Ride {
+export interface Train extends Ride {
+  /** Fährt im letzten Wagen (dem mit dem Schneemann) mit – Ursprung am Wagenboden, Blick nach vorn (+x). */
+  passenger: THREE.Group
+  /** Der Führerstand der Lok – Ursprung am Lokboden, Blick nach vorn (+x). */
+  cab: THREE.Group
+}
+
+export function createTrain(materials: RideMaterials, radius: number): Train {
   const geometries: THREE.BufferGeometry[] = []
   const group = new THREE.Group()
   const rotor = new THREE.Group()
@@ -547,8 +566,9 @@ export function createTrain(materials: RideMaterials, radius: number): Ride {
   const elfGeometry = buildStandingElf(3)
   geometries.push(elfGeometry)
   const driver = new THREE.Mesh(elfGeometry, materials.solid)
-  driver.scale.setScalar(0.36)
-  driver.position.set(-0.34, 0.3, 0)
+  driver.scale.setScalar(0.34)
+  // Der Wichtel heizt hinten links – vorn rechts am Fenster lenkt ein Eichhörnchen.
+  driver.position.set(-0.4, 0.2, -0.1)
   driver.rotation.y = Math.PI / 2
   cab.add(driver)
   const puffGeometry = new THREE.IcosahedronGeometry(1, 1)
@@ -560,6 +580,9 @@ export function createTrain(materials: RideMaterials, radius: number): Ride {
     return puff
   })
   rotor.add(cab)
+  const passenger = new THREE.Group()
+  passenger.applyMatrix4(carMatrix(CARS[CARS.length - 1], radius).multiply(new THREE.Matrix4().makeTranslation(0, 0.06, 0)))
+  rotor.add(passenger)
   group.add(rotor)
 
   const boost = new Boost()
@@ -572,6 +595,8 @@ export function createTrain(materials: RideMaterials, radius: number): Ride {
   }
   return {
     group,
+    passenger,
+    cab,
     rideView(position, target) {
       // Auf dem Tender sitzen (er hat keine Ladung im Weg): vorn dampft die Lok, dahinter die Strecke.
       carSpot(CARS[1], 1.45, position)
@@ -588,7 +613,7 @@ export function createTrain(materials: RideMaterials, radius: number): Ride {
         puff.position.set(0.36 - t * 0.5, 0.92 + t * 0.55, Math.sin(t * 5 + index) * 0.05)
         puff.scale.setScalar(Math.max(0.001, Math.sin(Math.PI * t) * (0.07 + t * 0.08)))
       })
-      driver.position.y = 0.3 + Math.abs(Math.sin(time * 4)) * 0.02
+      driver.position.y = 0.2 + Math.abs(Math.sin(time * 4)) * 0.02
     },
     boost: () => boost.trigger(),
     dispose() {

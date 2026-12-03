@@ -6,7 +6,7 @@ import { isGate, placeTitle } from '../lib/places.ts'
 import { minigameFor } from '../minigames/registry.ts'
 import type { MinigameProps } from '../minigames/types.ts'
 import { completeGame, leaveHouse, saveGameState } from '../state/flow.ts'
-import { useStore } from '../state/store.ts'
+import { isGateOpen, useStore } from '../state/store.ts'
 import { LoadBoundary } from './LoadBoundary.tsx'
 import { RewardView } from './RewardView.tsx'
 
@@ -31,7 +31,7 @@ export function Interior({ day, initialStage = 'game' }: { day: number; initialS
   const [attempt, setAttempt] = useState(0)
   const outdoor = stage === 'game' && definition.layout === 'outdoor'
   // Ist das letzte Rätsel gelöst, führt der Weg nicht zurück, sondern durchs Tor zum Baum.
-  const toTree = useStore((state) => isGate(day) && Boolean(state.progress.completed[day]))
+  const toTree = useStore((state) => isGate(day) && isGateOpen(state))
 
   // Dev-Vorschau: Das laufende Spiel lässt sich von der Vorschau-Leiste aus überspringen.
   useEffect(() => {
@@ -44,7 +44,7 @@ export function Interior({ day, initialStage = 'game' }: { day: number; initialS
   }, [stage, day])
 
   return (
-    <section className={`interior${outdoor ? ' interior--outdoor' : ''}`} aria-label={outdoor ? `Hinter Haus ${day}` : isGate(day) ? 'Am Tor' : `Im Haus ${day}`}>
+    <section className={`interior${outdoor ? ' interior--outdoor' : ''}`} aria-label={isGate(day) ? 'Am Tor' : outdoor ? `Hinter Haus ${day}` : `Im Haus ${day}`}>
       <header className="interior__header">
         {!outdoor && <span className="interior__number" aria-hidden="true">{day}</span>}
         <div>

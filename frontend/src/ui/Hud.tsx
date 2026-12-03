@@ -3,7 +3,7 @@ import { TOTAL_DAYS, formatDay, sleepsUntil } from '../lib/calendar.ts'
 import { GATE_DAY, TREE_PLACE, isGate, placeName, placeTitle } from '../lib/places.ts'
 import { nameAnimal, runInspectAction, stopInspecting, toggleLook, toggleMarketView, visitHouse, visitTree } from '../state/flow.ts'
 import { MAX_ANIMAL_NAME } from '../lib/storage.ts'
-import { houseStatus, useStore } from '../state/store.ts'
+import { houseStatus, isGateOpen, useStore } from '../state/store.ts'
 import type { HouseStatus } from '../state/store.ts'
 import { SnowOMeter } from './SnowOMeter.tsx'
 import { SquirrelHead } from './SquirrelHead.tsx'
@@ -18,8 +18,9 @@ const STATUS_LABELS: Record<HouseStatus, string> = {
   completed: 'besucht',
 }
 
-function statusLabel(day: number, status: HouseStatus): string {
-  return isGate(day) && status === 'completed' ? 'steht offen' : STATUS_LABELS[status]
+function statusLabel(day: number, status: HouseStatus, gateOpen: boolean): string {
+  if (isGate(day) && status === 'completed') return gateOpen ? 'steht offen' : 'wartet auf den goldenen Schlüssel'
+  return STATUS_LABELS[status]
 }
 
 /** Ist heute einer der 24 Tage des Kalenders? Dann liefert das den Tag, sonst null. */
@@ -45,7 +46,7 @@ function ProgressStrip() {
   const mode = useStore((state) => state.mode)
   const place = useStore((state) => state.place)
 
-  const gateOpen = houseStatus({ unlockedDays, progress, mode }, GATE_DAY) === 'completed'
+  const gateOpen = isGateOpen({ unlockedDays, progress, mode })
   const atMarket = place === TREE_PLACE
 
   return (
@@ -62,7 +63,7 @@ function ProgressStrip() {
             data-status={status}
             data-near={near}
             data-gate={isGate(day) ? '' : undefined}
-            aria-label={`${placeTitle(day)}, ${statusLabel(day, status)}`}
+            aria-label={`${placeTitle(day)}, ${statusLabel(day, status, gateOpen)}`}
             aria-current={near ? 'location' : undefined}
             onClick={() => visitHouse(day)}
           >

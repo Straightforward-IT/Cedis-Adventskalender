@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import type { CalendarInfo, CalendarMode, SnowReport } from '../api/types.ts'
 import { DEFAULT_CALENDAR_YEAR, TOTAL_DAYS } from '../lib/calendar.ts'
+import { GATE_DAY } from '../lib/places.ts'
 import { emptyProgress } from '../lib/storage.ts'
 import type { Progress } from '../lib/storage.ts'
 import type { DoorToken } from '../lib/token.ts'
@@ -19,6 +20,8 @@ export type Modal =
   | { kind: 'scan'; day: number }
   /** `enterAfter`: nach dem Selfie geht es direkt ins Haus. */
   | { kind: 'selfie'; day: number; enterAfter: boolean }
+  /** Der goldene Schlüssel aus der Nussknacker-Wache wird ins Tor gesteckt. */
+  | { kind: 'gateKey' }
   | null
 
 export interface Notice {
@@ -150,6 +153,28 @@ export function houseStatus(state: CalendarSlice, day: number): HouseStatus {
   // Ohne QR-Codes braucht es keinen Schlüssel – das Datum genügt.
   if (state.mode !== 'digital' && !state.progress.keys[day]) return 'available'
   return state.progress.completed[day] ? 'completed' : 'unlocked'
+}
+
+/**
+ * Steht das Tor offen? Die Nussknacker-Wache (Tag 24) zu lösen reicht nicht: Danach muss man
+ * noch auf der Straße den goldenen Schlüssel ins Tor stecken. Gemerkt wird das im Spielstand
+ * von Tag 24 (`gateOpen`), damit es wie jeder Spielstand mit dem Server abgeglichen wird.
+ */
+export function isGateOpen(state: CalendarSlice): boolean {
+  return houseStatus(state, GATE_DAY) === 'completed' && gateOpened(state.progress.games[GATE_DAY])
+}
+
+/** Der Spielstand von Tag 24 sagt, ob das Tor schon aufgeschlossen wurde. */
+export function gateOpened(saved: unknown): boolean {
+  return saved !== null && typeof saved === 'object' && (saved as { gateOpen?: unknown }).gateOpen === true
+}
+
+/** Spielstand von Tag 24 mit (oder ohne) offenem Tor. */
+export function withGateOpen(saved: unknown, open: boolean): Record<string, unknown> {
+  const base = saved !== null && typeof saved === 'object' ? { ...(saved as Record<string, unknown>) } : {}
+  if (open) base.gateOpen = true
+  else delete base.gateOpen
+  return base
 }
 
 /**

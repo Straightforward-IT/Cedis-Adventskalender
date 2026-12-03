@@ -5,12 +5,13 @@ import { hasMinigame, minigameFor } from '../minigames/registry.ts'
 import {
   closeHouse,
   enterHouse,
+  openGateKey,
   openScanner,
   openSelfie,
   submitToken,
   visitTree,
 } from '../state/flow.ts'
-import { houseStatus, useStore } from '../state/store.ts'
+import { houseStatus, isGateOpen, useStore } from '../state/store.ts'
 import { IconCamera, IconClose, IconDoor, IconGate, IconKey, IconQr, IconTree } from './icons.tsx'
 
 /** Was die Karte sagt – einmal für ein Haus, einmal für das Tor am 24. */
@@ -29,9 +30,9 @@ const GATE_TEXT: typeof HOUSE_TEXT = {
   hasKey: 'Du hast den Schlüssel für das Tor dabei.',
   useKey: 'Tor aufschließen',
   needsKey: 'er ist der Schlüssel zum Tor.',
-  unlocked: 'Aufgeschlossen! Dahinter wartet das letzte Rätsel.',
+  unlocked: 'Vor dem Tor drängelt sich eine lange Schlange hungriger Eichhörnchen …',
   completed: 'Der Weg zum Weihnachtsbaum ist frei.',
-  enter: 'Zum letzten Rätsel',
+  enter: 'Zur Nussknacker-Wache',
 }
 
 /** Karte des Hauses (oder des Tors), vor dem die Kamera steht: Was ist hier los, was kann ich tun? */
@@ -52,9 +53,12 @@ export function HousePanel() {
   if (day === null) return null
 
   const gate = isGate(day)
-  const outdoor = minigameFor(day).layout === 'outdoor'
+
+  // Das Tor hat seine Vollbild-Szene vorn, nicht hinter dem Haus – dort gelten die Tor-Texte.
+  const outdoor = !gate && minigameFor(day).layout === 'outdoor'
   const text = gate ? GATE_TEXT : HOUSE_TEXT
   const status = houseStatus({ unlockedDays, progress, mode }, day)
+  const gateOpen = gate && isGateOpen({ unlockedDays, progress, mode })
   const token = pendingToken?.day === day ? pendingToken : null
   const message = notice?.day === day ? notice : null
   const selfieButton = (
@@ -104,8 +108,23 @@ export function HousePanel() {
         </button>
       </>
     )
+  } else if (gate && status === 'completed' && !gateOpen) {
+    // Die Nussknacker-Wache ist gelöst – jetzt den goldenen Schlüssel ins Tor stecken.
+    content = (
+      <>
+        <p className="panel__text">Das Mega-Hörnchen hat dir den goldenen Schlüssel geschenkt. Die Eichhörnchen warten schon ganz ungeduldig …</p>
+        <button type="button" className="button" onClick={() => void openGateKey()}>
+          <IconKey />
+          Schlüssel ins Tor stecken
+        </button>
+        <button type="button" className="button button--quiet" onClick={() => void enterHouse(day)}>
+          <IconGate />
+          Nussknacker-Wache noch einmal
+        </button>
+      </>
+    )
   } else if (gate && status === 'completed') {
-    // Das letzte Rätsel ist gelöst: Das Tor steht offen, dahinter wartet der Baum.
+    // Das Tor steht offen, dahinter wartet der Baum.
     content = (
       <>
         <p className="panel__text">{text.completed}</p>
@@ -115,7 +134,7 @@ export function HousePanel() {
         </button>
         <button type="button" className="button button--quiet" onClick={() => void enterHouse(day)}>
           <IconGate />
-          Rätsel noch einmal spielen
+          Nussknacker-Wache noch einmal
         </button>
       </>
     )

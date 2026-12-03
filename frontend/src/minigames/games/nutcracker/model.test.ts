@@ -33,9 +33,9 @@ function buildAll(world: World): void {
 }
 
 describe('Nussknacker-Wache', () => {
-  it('wohnt in Haus 21', () => {
-    expect(hasMinigame(21)).toBe(true)
-    expect(minigameFor(21).title).toBe('Nussknacker-Wache')
+  it('ist das letzte Rätsel am Tor (Tag 24)', () => {
+    expect(hasMinigame(24)).toBe(true)
+    expect(minigameFor(24).title).toBe('Nussknacker-Wache')
   })
 
   it('startet mit Holz für zwei Nussknacker', () => {

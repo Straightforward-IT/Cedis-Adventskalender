@@ -10,7 +10,7 @@ import { LAMP_COLORS } from '../minigames/games/lights/model.ts'
 import { restoreState as restoreSnowflakes, windowSvg } from '../minigames/games/snowflake/model.ts'
 import type { StreetScene } from '../scene/StreetScene.ts'
 import { arrived, attachScene, closeHouse, dismissHint, hitSquirrel, selectHouse } from '../state/flow.ts'
-import { highlightedDay, houseStatus, useStore } from '../state/store.ts'
+import { highlightedDay, houseStatus, isGateOpen, useStore } from '../state/store.ts'
 import type { AppState } from '../state/store.ts'
 
 // Die 3D-Szene (samt three.js) ist der dickste Brocken der App. Sie wird parallel
@@ -73,7 +73,10 @@ function syncScene(scene: StreetScene): () => void {
         })),
       )
       // Ist das letzte Rätsel gelöst, steht das Tor offen – der Weg zum Baum ist frei.
-      scene.setGateOpen(houseStatus(state, GATE_DAY) === 'completed')
+      // Erst der goldene Schlüssel öffnet es (nach der Nussknacker-Wache, auf der Straße).
+      scene.setGateOpen(isGateOpen(state))
+      // Am 24. wartet davor eine lange Schlange hungriger Eichhörnchen – bis das Tor aufgeht und sie hineinstürmen.
+      scene.setSquirrelQueue(state.unlockedDays >= GATE_DAY && !isGateOpen(state))
       // Easter Egg: Der ertappte Wichtel aus Haus 9 lugt danach hinter dessen Ecke hervor.
       scene.setPeekingElf(houseStatus(state, ELF_DAY) === 'completed' ? ELF_DAY : null)
       // Bis „Eingeschneit!“ gelöst ist, sind die Fenster von Haus 9 vereist und zugeschneit.

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { PointerEvent } from 'react'
+import { KeyViewer } from '../../../ui/KeyViewer.tsx'
 import type { MinigameProps } from '../../types.ts'
 import { drawWorld, fedEffects, logEffect, sparkleBurst, stepEffects } from './draw.ts'
 import type { Scene, View } from './draw.ts'
@@ -30,6 +31,8 @@ export default function NutcrackerGame({ savedState, saveState, completedBefore,
   const [wave, setWave] = useState(world.current.wave)
   const [message, setMessage] = useState<string | null>(null)
   const [keyShown, setKeyShown] = useState(world.current.key)
+  /** Beim allerersten Besuch: kurz erklären, worum es geht. */
+  const [intro, setIntro] = useState(() => savedState === undefined && !completedBefore)
 
   const sync = () => {
     const w = world.current
@@ -190,21 +193,35 @@ export default function NutcrackerGame({ savedState, saveState, completedBefore,
           </span>
           <span className="nutcracker__chip nutcracker__chip--wave" data-mega={nextIsMega || undefined}>{waveLabel(world.current)}</span>
         </div>
+        {intro && (
+          <div className="nutcracker__intro" onPointerUp={(event) => event.stopPropagation()} onPointerMove={(event) => event.stopPropagation()}>
+            <div className="nutcracker__intro-card" role="dialog" aria-labelledby="nutcracker-intro-title">
+              <strong id="nutcracker-intro-title">Die Eichhörnchen haben Hunger! 🐿️</strong>
+              <p>Die ganze Schlange vor dem Tor will hinein – aber erst, wenn alle satt sind. Stell Nussknacker neben den Weg: Sie werfen Haselnüsse, bis jedes Eichhörnchen satt ist.</p>
+              <ul>
+                <li><b>Flitzer</b> – eine Nuss reicht.</li>
+                <li><b>Holzhörnchen</b> (grüne Mütze) – 5 Nüsse, dafür gibt’s Holz für einen neuen Nussknacker.</li>
+                <li><b>Mega-Hörnchen</b> – 50 Nüsse … und es hütet den Schlüssel zum Tor.</li>
+              </ul>
+              <button type="button" className="button" onClick={() => setIntro(false)}>Los geht’s!</button>
+            </div>
+          </div>
+        )}
         {done && keyShown && (
-          <div className="nutcracker__key" role="img" aria-label="Der legendäre Zuckerstangen-Schlüssel">
-            <CandyKey />
+          <div className="nutcracker__key" onPointerUp={(event) => event.stopPropagation()}>
+            <KeyViewer label="Der legendäre goldene Zuckerstangen-Schlüssel – zum Drehen ziehen" />
           </div>
         )}
       </div>
 
-      {stage === 'build' && (
+      {stage === 'build' && !intro && (
         <button type="button" className="button nutcracker__go" onClick={onStartWave}>
           {nextIsMega ? 'Mega-Welle starten!' : wave === 0 ? 'Erste Welle starten' : 'Nächste Welle'}
         </button>
       )}
 
       <p className="nutcracker__hint" role="status" data-done={done}>
-        {done ? 'Der legendäre Zuckerstangen-Schlüssel! Alle Eichhörnchen sind satt und glücklich. 🗝️🎄' : hint}
+        {done ? 'Der legendäre Zuckerstangen-Schlüssel! Dreh ihn mit dem Finger – zurück auf der Straße passt er ins Tor. 🗝️🎄' : hint}
       </p>
 
       {done && (
@@ -213,25 +230,5 @@ export default function NutcrackerGame({ savedState, saveState, completedBefore,
         </button>
       )}
     </div>
-  )
-}
-
-/** Der legendäre Zuckerstangen-Schlüssel: rot-weiß gestreift, mit Schleife. */
-function CandyKey() {
-  return (
-    <svg viewBox="0 0 200 120" aria-hidden="true">
-      <defs>
-        <pattern id="nutcracker-stripes" width="16" height="16" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
-          <rect width="16" height="16" fill="#fffaf2" />
-          <rect width="7" height="16" fill="#d23a3a" />
-        </pattern>
-      </defs>
-      <circle cx="46" cy="60" r="32" fill="none" stroke="url(#nutcracker-stripes)" strokeWidth="16" />
-      <rect x="74" y="52" width="110" height="16" rx="8" fill="url(#nutcracker-stripes)" />
-      <rect x="150" y="66" width="12" height="26" rx="5" fill="url(#nutcracker-stripes)" />
-      <rect x="170" y="66" width="12" height="18" rx="5" fill="url(#nutcracker-stripes)" />
-      <path d="M46 22 l-20 -14 l2 22 z M46 22 l20 -14 l-2 22 z" fill="#2f9a5c" />
-      <circle cx="46" cy="24" r="6" fill="#f2c14e" />
-    </svg>
   )
 }

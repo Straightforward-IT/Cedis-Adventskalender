@@ -46,6 +46,9 @@ import type { SantaWindows } from './santaWindows.ts'
 import { buildHoop, GARAGE_PLAQUE } from './garage.ts'
 import { buildSleighWithSanta } from './sleigh.ts'
 import { buildSquirrel } from './squirrel.ts'
+import { SquirrelQueue } from './squirrelQueue.ts'
+import { GateLock } from './gateLock.ts'
+import { createKeyEnvironment } from './goldenKey.ts'
 import { createEnvironment, streetLanternXs } from './environment.ts'
 import type { Environment } from './environment.ts'
 import { GATE_FOCUS, GATE_HEIGHT, GATE_WIDTH, buildGate } from './gate.ts'
@@ -532,6 +535,14 @@ export class StreetScene {
     stay: number
     wait: number
   } | null = null
+  /** Schloss am Tor samt goldenem Schlüssel (Tag 24). */
+  private gateLock: GateLock | null = null
+  private keyEnvironment: THREE.Texture | null = null
+  /** Nahaufnahme des Schlosses, während der Schlüssel hineingleitet (0 = normale Straßenansicht). */
+  private readonly keyShot = new Animated(0)
+  private readonly keyView = { position: new THREE.Vector3(), target: new THREE.Vector3(), fov: 38 }
+  /** Die Schlange hungriger Eichhörnchen vor dem Tor (am 24., bis das Tor offen ist). */
+  private squirrelQueue: SquirrelQueue | null = null
   private critterBall: { mesh: THREE.Mesh; from: THREE.Vector3; to: THREE.Vector3; t: number } | null = null
   /** Staffelei mit dem selbst ausgemalten Bild vor einem Haus. */
   private easel: { group: THREE.Group; picture: THREE.MeshBasicMaterial; day: number; svg: string | null } | null = null
@@ -746,6 +757,15 @@ export class StreetScene {
       group.add(pivot)
       return { pivot, swing: wing.swing }
     })
+    // Rechts das Schloss mit Schlüsselloch – dort hinein gehört der Schlüssel aus der Nussknacker-Wache.
+    const [left, right] = doors.map((door) => door.pivot)
+    // Der Schlüssel wird an der Schlossplatte abgeschnitten (siehe GateLock) – das braucht lokales Clipping.
+    this.renderer.localClippingEnabled = true
+    this.gateLock = new GateLock(group, right, left, () => {
+      this.keyEnvironment ??= createKeyEnvironment(this.renderer)
+      return this.keyEnvironment
+    })
+    this.disposables.push(this.gateLock, { dispose: () => this.keyEnvironment?.dispose() })
     this.scene.add(group)
 
     const half = GATE_WIDTH / 2 + 0.2
@@ -1365,6 +1385,9 @@ export class StreetScene {
 
     const { center, normal } = stop.entrance
     this.doorLight.position.copy(center)
+    // Beim Tor liegt die Lichtfläche sonst genau auf den Querstreben der Flügel und flimmert mit
+    // ihnen um die Wette – darum ein Stück dahinter: Das Licht scheint durch die Gitterstäbe.
+    if (!stop.opaqueDoor) this.doorLight.position.addScaledVector(normal, -0.35)
     this.doorLight.rotation.y = Math.atan2(normal.x, normal.z)
     // Das Tor ist breiter als eine Haustür, und hinter seinen Gitterstäben liegt kein heller Flur.
     this.doorLight.scale.setScalar(stop.opaqueDoor ? 1 : 1.8)
@@ -1373,7 +1396,10 @@ export class StreetScene {
     void this.doorOpen.animate(1, 1.15)
     if (stop.photoUrl) await this.dismissSelfie(stop)
     onMove?.()
-    await this.enter.animate(1, 1.6, easeIn)
+    // Vor dem verschlossenen Tor nur ein Stück heranfahren – sonst landet die Kamera mitten in
+    // Gitterstäben und Schloss. Den Rest übernimmt das gleißende Licht.
+    const closedGate = stop === this.gate && !this.gateOpen
+    await this.enter.animate(closedGate ? 0.45 : 1, closedGate ? 1.2 : 1.6, easeIn)
   }
 
   /**
@@ -1431,8 +1457,13 @@ export class StreetScene {
     const animate = this.gateKnown && this.running
     this.gateKnown = true
     this.market.setOpen(open, !animate)
+    // Bei offenem Tor steckt der Schlüssel im Schloss – auch nach dem Neuladen.
+    if (open) this.gateLock?.showInserted()
+    else this.gateLock?.remove()
     if (open === this.gateOpen) return
     this.gateOpen = open
+    // Die wartenden Eichhörnchen stürmen hinein, sobald sich die Flügel öffnen.
+    if (animate && open && this.squirrelQueue?.group.visible) this.squirrelQueue.rush(this.time.value + 0.5)
     if (animate) void this.gateSwing.animate(open ? 1 : 0, 1.6)
     else this.gateSwing.set(open ? 1 : 0)
   }
@@ -2421,6 +2452,33 @@ export class StreetScene {
     this.options.onInspectChange?.(null)
   }
 
+  /**
+   * Der goldene Schlüssel schwebt ans Tor, gleitet ins Schlüsselloch und dreht sich – die Kamera
+   * geht dafür nah heran. Erfüllt sich nach dem Klick; danach fährt die Kamera wieder zurück, damit
+   * man das Tor aufschwingen und die Eichhörnchen hineinstürmen sieht (siehe `setGateOpen`).
+   */
+  async playGateKey(): Promise<void> {
+    const lock = this.gateLock
+    if (!lock || lock.playing || this.gateOpen) return
+    this.stopInspecting()
+    this.focusHouse(GATE_DAY)
+    void this.focus.animate(1, 0.6)
+    void this.keyShot.animate(1, 1.4, easeInOut)
+    await lock.insert()
+    void this.keyShot.animate(0, 1.8, easeInOut, 0.15)
+  }
+
+  /** Zeigt (oder versteckt) die Schlange wartender Eichhörnchen vor dem Tor. */
+  setSquirrelQueue(enabled: boolean): void {
+    if (enabled && !this.squirrelQueue) {
+      this.squirrelQueue = new SquirrelQueue(this.solidMaterial, this.layout.gateX, ROAD_CENTER_Z)
+      this.scene.add(this.squirrelQueue.group)
+      this.disposables.push(this.squirrelQueue)
+    }
+    // Wer gerade durchs Tor stürmt, läuft zu Ende – danach blendet sich die Schlange selbst aus.
+    if (this.squirrelQueue && !this.squirrelQueue.rushing) this.squirrelQueue.group.visible = enabled
+  }
+
   /** Schaltet die Eichhörnchen auf der Straße ein oder aus. */
   setSquirrels(enabled: boolean): void {
     if (!enabled) {
@@ -2835,6 +2893,8 @@ export class StreetScene {
     this.updateMarker()
     this.updateElf(dt)
     this.updateCritter(dt)
+    if (this.squirrelQueue?.group.visible) this.squirrelQueue.update(this.time.value)
+    this.gateLock?.update(dt, this.time.value)
     this.updateReindeer(dt)
     if (this.meadowHerd?.group.visible) this.meadowHerd.update(dt)
     this.updateFlyby(dt)
@@ -2981,6 +3041,15 @@ export class StreetScene {
         this.pose.fov += (this.inspectView.fov - this.pose.fov) * blend
       }
     }
+    this.keyShot.update(dt)
+    if (this.keyShot.value > 0 && this.gateLock) {
+      // Nahaufnahme des Schlosses beim Aufschließen.
+      this.gateLock.view(this.keyView)
+      const shot = this.keyShot.value
+      this.pose.position.lerp(this.keyView.position, shot)
+      this.pose.target.lerp(this.keyView.target, shot)
+      this.pose.fov += (this.keyView.fov - this.pose.fov) * shot
+    }
     if (this.flyCamera) {
       this.flyCamera.update(dt)
       this.camera.updateProjectionMatrix()
@@ -2989,7 +3058,7 @@ export class StreetScene {
     this.camera.position.copy(this.pose.position)
     this.camera.fov = this.pose.fov
     const closeUp = this.inspecting?.throughGap ? GAP_NEAR : (this.inspecting ? this.inspectView.near : undefined) ?? CAMERA_NEAR
-    this.camera.near = THREE.MathUtils.lerp(CAMERA_NEAR, closeUp, blend)
+    this.camera.near = THREE.MathUtils.lerp(THREE.MathUtils.lerp(CAMERA_NEAR, closeUp, blend), GAP_NEAR, this.keyShot.value)
     this.camera.lookAt(this.pose.target)
     this.camera.updateProjectionMatrix()
 
@@ -3017,7 +3086,8 @@ export class StreetScene {
     this.doorFlare.uniforms.uPower.value = Math.max(opening, entering?.heldDoor.value ?? 0)
     for (const stop of this.stops) {
       const held = stop === this.gate ? this.gateSwing.value : stop.heldDoor.value
-      const amount = Math.max(held, stop === entering ? opening : 0)
+      // Das Tor bleibt beim Hineingehen zu – aufschließen kann es erst der Schlüssel aus der Nussknacker-Wache.
+      const amount = Math.max(held, stop === entering && stop !== this.gate ? opening : 0)
       for (const door of stop.doors) {
         door.pivot.rotation.y = amount * door.swing
         // Das Licht aus dem Flur fällt auf die Innenseite der aufschwingenden Tür.

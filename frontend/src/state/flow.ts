@@ -27,7 +27,7 @@ import type { DoorToken } from '../lib/token.ts'
 import { minigameFor } from '../minigames/registry.ts'
 import type { OverviewShot } from '../scene/cameraRig.ts'
 import type { LookDirection, StreetScene } from '../scene/StreetScene.ts'
-import { useStore } from './store.ts'
+import { gateOpened, houseStatus, isGateOpen, useStore, withGateOpen } from './store.ts'
 
 /*
  * Die Abläufe der App: laden, Haus auswählen, Schlüssel prüfen, Selfie,
@@ -38,6 +38,10 @@ const { getState, setState } = useStore
 
 /** Dauer der Lichtblende zurück auf die Straße (passt zur Überblendung `.light` in interior.css). */
 const LEAVE_FADE_MS = 450
+/** Spätestens dann ist das Tor auf – auch wenn die Schlüssel-Animation hängen bleibt. */
+const GATE_KEY_TIMEOUT_MS = 9000
+/** So lange bleibt die Karte des Tors weg, während es aufschwingt und die Eichhörnchen hineinstürmen. */
+const GATE_RUSH_MS = 3200
 const ENTER_TIMEOUT_MS = 5000
 const SNOW_REFRESH_MS = 30 * 60_000
 
@@ -638,5 +642,34 @@ export function hitSquirrel(): void {
 }
 
 export function saveGameState(day: number, gameState: unknown): void {
-  updateProgress((progress) => ({ ...progress, games: { ...progress.games, [day]: gameState } }))
+  updateProgress((progress) => {
+    // Ein neuer Spielstand am Tor darf das schon aufgeschlossene Tor nicht wieder zusperren.
+    const next = isGate(day) && gateOpened(progress.games[day]) ? withGateOpen(gameState, true) : gameState
+    return { ...progress, games: { ...progress.games, [day]: next } }
+  })
+}
+
+// ------------------------------------------------------------ Das Tor
+
+/**
+ * Den goldenen Schlüssel ins Tor stecken – geht erst, wenn die Nussknacker-Wache gelöst ist.
+ * Auf der Straße schwebt er ans Schloss und dreht sich; danach schwingt das Tor auf, und die
+ * Eichhörnchen stürmen hinein.
+ */
+export async function openGateKey(): Promise<void> {
+  const state = getState()
+  if (state.phase !== 'street' || houseStatus(state, GATE_DAY) !== 'completed' || isGateOpen(state)) return
+  // Solange der Schlüssel unterwegs ist, bleibt die Karte des Tors aus dem Bild.
+  setState({ modal: { kind: 'gateKey' }, notice: null })
+  try {
+    if (scene) await Promise.race([scene.playGateKey(), wait(GATE_KEY_TIMEOUT_MS)])
+  } finally {
+    updateProgress((progress) => ({
+      ...progress,
+      games: { ...progress.games, [GATE_DAY]: withGateOpen(progress.games[GATE_DAY], true) },
+    }))
+  }
+  // Erst zuschauen, wie das Tor aufschwingt und die Eichhörnchen hineinstürmen – dann kommt die Karte zurück.
+  await wait(scene ? GATE_RUSH_MS : 0)
+  if (getState().modal?.kind === 'gateKey') setState({ modal: null })
 }

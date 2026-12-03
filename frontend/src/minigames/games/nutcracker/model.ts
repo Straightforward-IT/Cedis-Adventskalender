@@ -1,5 +1,5 @@
 /**
- * Nussknacker-Wache (Haus 21): Hungrige Eichhörnchen flitzen über den verschneiten Weg.
+ * Nussknacker-Wache (das Tor, Tag 24): Hungrige Eichhörnchen flitzen über den verschneiten Weg.
  * Nussknacker am Wegesrand schießen ihnen Haselnüsse zu, bis sie satt sind.
  *
  * Drei Sorten Eichhörnchen:

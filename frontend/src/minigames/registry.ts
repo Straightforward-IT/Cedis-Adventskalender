@@ -90,11 +90,6 @@ const games: Partial<Record<number, MinigameDefinition>> = {
     layout: 'wide',
     load: () => import('./games/snowflake/SnowflakeGame.tsx'),
   },
-  21: {
-    title: 'Nussknacker-Wache',
-    layout: 'wide',
-    load: () => import('./games/nutcracker/NutcrackerGame.tsx'),
-  },
   22: {
     title: 'Schneekugel',
     load: () => import('./games/snowglobe/SnowglobeGame.tsx'),
@@ -102,6 +97,12 @@ const games: Partial<Record<number, MinigameDefinition>> = {
   23: {
     title: 'Geschenke-Tetris',
     load: () => import('./games/tetris/TetrisGame.tsx'),
+  },
+  // Das Tor: Erst die Eichhörnchen satt füttern – den Schlüssel des Mega-Hörnchens steckt man dann auf der Straße ins Tor.
+  24: {
+    title: 'Nussknacker-Wache',
+    layout: 'wide',
+    load: () => import('./games/nutcracker/NutcrackerGame.tsx'),
   },
   [SKI_HOUSE_DAY]: {
     title: 'Pisten-Surfer',
