@@ -53,6 +53,16 @@ const SNOWGLOBE_DAY = 22
 
 const sceneModule = import('../scene/StreetScene.ts')
 
+/**
+ * Wurde das Spiel dieses Hauses eben gelöst – drinnen, gerade jetzt? Nur dann gibt es nach der
+ * Rückkehr auf die Straße den großen Auftritt. Ein Wechsel des Status allein genügt nicht: Beim
+ * Öffnen der App steht der Modus („nur digital“) erst fest, wenn der Server antwortet – bis dahin
+ * gelten bereits gelöste Häuser ohne Schlüssel als „available“, danach als „completed“.
+ */
+function solvedJustNow(state: AppState, previous: AppState | null, day: number): boolean {
+  return state.insideDay === day && Boolean(state.progress.completed[day]) && !previous?.progress.completed[day]
+}
+
 /** Hält die Szene mit dem Zustand der App im Gleichschritt. Liefert die Funktion zum Abmelden. */
 function syncScene(scene: StreetScene): () => void {
   const apply = (state: AppState, previous: AppState | null) => {
@@ -115,7 +125,7 @@ function syncScene(scene: StreetScene): () => void {
       // Beim Einrichten (festiveLights) brennen sie von Anfang an – ohne den großen Auftritt.
       const lightsSolved = houseStatus(state, LIGHTS_DAY) === 'completed'
       const lightsOn = state.festiveLights || lightsSolved
-      const justSolved = lightsSolved && previous && houseStatus(previous, LIGHTS_DAY) !== 'completed'
+      const justSolved = lightsSolved && solvedJustNow(state, previous, LIGHTS_DAY)
       if (justSolved && !state.festiveLights) scene.prepareLightsReveal()
       else scene.setStringLights(lightsOn)
       scene.setLightChain(houseStatus(state, LIGHTS_DAY) === 'completed' ? LIGHTS_DAY : null, LAMP_COLORS)
@@ -131,7 +141,7 @@ function syncScene(scene: StreetScene): () => void {
       // Nach Geschenke-Tetris stapeln sich vor allen Haustüren Geschenke.
       // Eben erst gelöst? Dann fallen sie nach der Rückkehr vom Himmel.
       const presentsOn = houseStatus(state, TETRIS_DAY) === 'completed'
-      if (presentsOn && previous && houseStatus(previous, TETRIS_DAY) !== 'completed') scene.preparePresentDrop()
+      if (presentsOn && solvedJustNow(state, previous, TETRIS_DAY)) scene.preparePresentDrop()
       scene.setPresentStacks(presentsOn)
       // Auf dem Weihnachtsmarkt hinter dem Tor feiern alle mit, denen man unterwegs geholfen hat.
       scene.setMarketGuests(

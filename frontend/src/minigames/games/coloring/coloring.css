@@ -31,7 +31,6 @@
   stroke-width: 2.6;
   stroke-linejoin: round;
   outline: none;
-  transition: fill 0.15s ease;
 }
 
 .coloring-region:focus-visible {
@@ -40,21 +39,15 @@
 }
 
 /* Fehlende Flächen leuchten einmal golden auf und blenden wieder aus. */
-.coloring__missing {
+.coloring-missing {
   pointer-events: none;
-  animation: coloring-glow 1.4s ease-in-out forwards;
-}
-
-.coloring-missing__fill {
   fill: #ffd34d;
-  opacity: 0.75;
-}
-
-.coloring-missing__edge {
-  fill: none;
+  fill-opacity: 0.75;
   stroke: #ff9f1c;
   stroke-width: 5;
   stroke-linejoin: round;
+  opacity: 0;
+  animation: coloring-glow 1.4s ease-in-out forwards;
 }
 
 @keyframes coloring-glow {
@@ -119,7 +112,8 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .coloring__missing {
+  .coloring-missing {
     animation: none;
+    opacity: 0.8;
   }
 }

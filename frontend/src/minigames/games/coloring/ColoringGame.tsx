@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useState } from 'react'
+import { Fragment, useEffect, useEffectEvent, useState } from 'react'
 import type { KeyboardEvent } from 'react'
 import type { MinigameProps } from '../../types.ts'
 import { coloredCount, DETAILS, isComplete, PALETTE, REGIONS, restoreColoring, VIEW } from './artwork.ts'
@@ -14,27 +14,16 @@ const Parts = ({ region }: { region: Region }) => (
 const clipOf = (region: Region) => (region.clipTo ? `url(#coloring-clip-${region.clipTo})` : undefined)
 
 /**
- * Leuchtende Markierung über einer leeren Fläche – genau über dem Teil, den man sieht:
- * Was darüberliegende Flächen verdecken, schneidet eine Maske wieder heraus.
+ * Leuchtende Markierung über einer leeren Fläche. Sie wird direkt nach der Fläche
+ * gezeichnet, also liegen alle späteren (darüberliegenden) Flächen von selbst darüber –
+ * ganz ohne Masken. Viele bildgroße Masken haben Chrome auf Android aus dem Tritt
+ * gebracht: Teile des Bilds blieben danach als alte, gemusterte Rechtecke stehen.
  */
-function MissingGlow({ index }: { index: number }) {
-  const region = REGIONS[index]
-  const id = `coloring-missing-${region.id}`
-  return (
-    <g>
-      <mask id={id} maskUnits="userSpaceOnUse" x="0" y="0" width={VIEW.width} height={VIEW.height}>
-        <g fill="#fff" stroke="#fff" strokeWidth="3" clipPath={clipOf(region)}><Parts region={region} /></g>
-        {REGIONS.slice(index + 1).map((above) => (
-          <g key={above.id} fill="#000" clipPath={clipOf(above)}><Parts region={above} /></g>
-        ))}
-      </mask>
-      <g mask={`url(#${id})`} className="coloring-missing">
-        <rect width={VIEW.width} height={VIEW.height} className="coloring-missing__fill" />
-        <g className="coloring-missing__edge" clipPath={clipOf(region)}><Parts region={region} /></g>
-      </g>
-    </g>
-  )
-}
+const MissingGlow = ({ region }: { region: Region }) => (
+  <g className="coloring-missing" clipPath={clipOf(region)} aria-hidden="true">
+    <Parts region={region} />
+  </g>
+)
 
 function RegionShape({ region, fill, onPaint }: {
   region: Region
@@ -104,12 +93,14 @@ export default function ColoringGame({ savedState, saveState, completedBefore, o
           </defs>
           <g className="coloring__regions">
             {REGIONS.map((region) => (
-              <RegionShape
-                key={region.id}
-                region={region}
-                fill={colors[region.id] === undefined ? 'url(#coloring-blank)' : PALETTE[colors[region.id]].hex}
-                onPaint={paint}
-              />
+              <Fragment key={region.id}>
+                <RegionShape
+                  region={region}
+                  fill={colors[region.id] === undefined ? 'url(#coloring-blank)' : PALETTE[colors[region.id]].hex}
+                  onPaint={paint}
+                />
+                {highlight > 0 && colors[region.id] === undefined && <MissingGlow key={highlight} region={region} />}
+              </Fragment>
             ))}
           </g>
           <g className="coloring__details" aria-hidden="true">
@@ -119,11 +110,6 @@ export default function ColoringGame({ savedState, saveState, completedBefore, o
           <g className="coloring__shine" aria-hidden="true">
             {DETAILS.shine.map((d) => <path key={d} d={d} />)}
           </g>
-          {highlight > 0 && (
-            <g key={highlight} className="coloring__missing" aria-hidden="true">
-              {REGIONS.map((region, index) => colors[region.id] === undefined && <MissingGlow key={region.id} index={index} />)}
-            </g>
-          )}
         </svg>
       </div>
 
