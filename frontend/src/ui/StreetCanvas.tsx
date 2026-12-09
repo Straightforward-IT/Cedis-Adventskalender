@@ -50,6 +50,8 @@ const MEADOW_REINDEER_DAY = 16
 const SNOWFLAKE_DAY = 19
 /** Schneekugel: Danach steht die Kugel im Fenster von Haus 22 – antippen und schütteln. */
 const SNOWGLOBE_DAY = 22
+/** Nach Stollen-Bergbau steht ein angeschnittener Stollen im Fenster von Haus 17. */
+const STOLLEN_DAY = 17
 
 const sceneModule = import('../scene/StreetScene.ts')
 
@@ -112,6 +114,7 @@ function syncScene(scene: StreetScene): () => void {
       )
       scene.setSkiHalfpipe(houseStatus(state, SKI_HOUSE_DAY) === 'completed')
       scene.setSnowGlobe(houseStatus(state, SNOWGLOBE_DAY) === 'completed' ? SNOWGLOBE_DAY : null)
+      scene.setStollenWindow(houseStatus(state, STOLLEN_DAY) === 'completed' ? STOLLEN_DAY : null)
       // Die drei Papierflocken aus Haus 19 kleben an dessen Fensterscheibe.
       const snowflakes = houseStatus(state, SNOWFLAKE_DAY) === 'completed'
         ? restoreSnowflakes(state.progress.games[SNOWFLAKE_DAY]).flakes

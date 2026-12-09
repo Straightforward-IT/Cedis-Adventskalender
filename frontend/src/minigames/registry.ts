@@ -85,6 +85,11 @@ const games: Partial<Record<number, MinigameDefinition>> = {
     layout: 'wide',
     load: () => import('./games/wimmel/WimmelGame.tsx'),
   },
+  17: {
+    title: 'Stollen-Bergbau',
+    layout: 'wide',
+    load: () => import('./games/stollen/StollenGame.tsx'),
+  },
   19: {
     title: 'Schneeflocken-Schnitt',
     layout: 'wide',

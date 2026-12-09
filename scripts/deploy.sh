@@ -50,6 +50,12 @@ fi
 current="$(git symbolic-ref --short HEAD 2>/dev/null || echo "")"
 [[ "$current" == "$BRANCH" ]] || fail "Bitte auf dem Branch „$BRANCH“ deployen (aktuell: „${current:-unbekannt}“)."
 
+# Nichts geändert? Dann gleich aufhören – ohne Lint, Tests und Build abzuwarten.
+if [[ -z "$(git status --porcelain)" ]]; then
+  warn "Keine Änderungen zu committen – nichts zu veröffentlichen."
+  exit 0
+fi
+
 # --- Prüfen ---------------------------------------------------------------------------
 if [[ "$SKIP_CHECKS" == false ]]; then
   say "Lint"

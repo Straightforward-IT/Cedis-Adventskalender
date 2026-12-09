@@ -39,6 +39,8 @@ import { createFrostedWindows } from './frostedWindows.ts'
 import type { FrostedWindows } from './frostedWindows.ts'
 import { createPaperSnowflakes } from './paperSnowflakes.ts'
 import { createSnowGlobe } from './snowGlobe.ts'
+import { createStollenWindow } from './stollenWindow.ts'
+import type { StollenWindow } from './stollenWindow.ts'
 import type { StreetSnowGlobe } from './snowGlobe.ts'
 import { listenShake, requestMotion } from '../lib/shake.ts'
 import type { PaperSnowflakes } from './paperSnowflakes.ts'
@@ -500,6 +502,7 @@ export class StreetScene {
   private paperFlakes: { flakes: PaperSnowflakes; day: number } | null = null
   /** Nach der Schneekugel: die Kugel im Fenster von Haus 22. */
   private snowGlobe: { globe: StreetSnowGlobe; day: number } | null = null
+  private stollenWindow: { stollen: StollenWindow; day: number } | null = null
   /** Aufschrift am Sockel der Schneekugel, z. B. „Annas Weihnachtsstraße“. */
   private globeLabel = 'Weihnachtsstraße'
   /** Lauscht aufs Handy, solange die Schneekugel herangeholt ist. */
@@ -1703,6 +1706,46 @@ export class StreetScene {
     this.snowGlobe!.globe.group.visible = true
   }
 
+  /**
+   * Stollen-Bergbau: Nach dem Lösen steht in Haus `day` ein angeschnittener Christstollen mit
+   * Spitzhacke auf der Fensterbank – möglichst im Erdgeschoss nahe der Hausmitte, sonst im
+   * ersten Stock, falls im Vorgarten etwas davor steht. Mit null ist er weg.
+   */
+  setStollenWindow(day: number | null): void {
+    const windows = day === null ? undefined : this.facadeWindows.get(day)
+    if (!windows?.length) {
+      if (this.stollenWindow) this.stollenWindow.stollen.group.visible = false
+      if (this.inspecting?.id === 'stollen-window') this.stopInspecting()
+      return
+    }
+    if (this.stollenWindow?.day !== day) {
+      if (this.stollenWindow) {
+        this.stollenWindow.stollen.group.removeFromParent()
+        this.stollenWindow.stollen.dispose()
+      }
+      const spec = this.layout.plots.find((p) => p.spec.day === day)?.spec
+      // Steht im Vorgarten etwas Hohes (Schneemann, Tanne …) vor einem Erdgeschossfenster,
+      // sähe man den Stollen nicht – dann lieber ein Stockwerk höher.
+      const blocked = (w: (typeof windows)[number]) => {
+        if (!spec || w.y >= GROUND_FLOOR) return false
+        const columns = Array.from({ length: spec.columns }, (_, c) => c).filter((c) => c !== spec.door.column)
+        const yard = spec.yard[columns.findIndex((c) => Math.abs(columnX(spec, c) - w.x) < 0.05)] ?? 'none'
+        return yard !== 'none' && yard !== 'bush'
+      }
+      const floor = (w: (typeof windows)[number]) => (w.y < GROUND_FLOOR ? 0 : 1 + Math.floor((w.y - GROUND_FLOOR) / 2))
+      const score = (w: (typeof windows)[number]) => (blocked(w) ? 100 : 0) + floor(w) * 10 + Math.abs(w.x)
+      const window = windows.reduce((best, w) => (score(w) < score(best) ? w : best))
+      const stollen = createStollenWindow(window.width)
+      // Mitten im Fenster auf der Fensterbank, dicht an der Scheibe – nichts ragt über Rahmen oder Bank.
+      // Höhe: Oberkante der Schneeschicht auf der Fensterbank (siehe `window` in houseBuilder.ts).
+      stollen.group.position.set(window.x, window.y + 0.026, 0.15)
+      this.disposables.push(stollen)
+      this.stop(day!).group.add(stollen.group)
+      this.stollenWindow = { stollen, day: day! }
+    }
+    this.stollenWindow!.stollen.group.visible = true
+  }
+
   /** Aufschrift für das Messingschild am Sockel der Schneekugel. */
   setSnowGlobeLabel(text: string): void {
     this.globeLabel = text
@@ -2241,6 +2284,21 @@ export class StreetScene {
         view: (out) => {
           const fitWidth = (snowGlobe.width + 0.08) / (2 * Math.tan(THREE.MathUtils.degToRad(38 / 2)) * this.camera.aspect)
           front(world(snowGlobe.center), Math.max(1.3, fitWidth), 38, 0.05)(out)
+        },
+      })
+    }
+    const stollen = this.stollenWindow?.stollen
+    if (stollen?.group.visible) {
+      list.push({
+        id: 'stollen-window',
+        label: 'Ein Stollen aus dem Stollen – mit Rosinen und Marzipankern',
+        object: stollen.group,
+        // Nah heran: Der ganze Teller soll gerade so ins Bild passen.
+        view: (out) => {
+          const fitWidth = (stollen.width + 0.25) / (2 * Math.tan(THREE.MathUtils.degToRad(38 / 2)) * this.camera.aspect)
+          front(world(stollen.group, stollen.center.x, stollen.center.y, stollen.center.z), Math.max(1.2, fitWidth), 38, 0.3)(out)
+          // Ein wenig von rechts, damit man auf die Schnittfläche mit Rosinen und Marzipan sieht.
+          out.position.x += 0.28
         },
       })
     }

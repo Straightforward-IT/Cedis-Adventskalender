@@ -1,0 +1,137 @@
+/* Stollen-Bergbau: Unter Haus 17 durch einen riesigen Christstollen graben. */
+
+.stollen {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  text-align: center;
+}
+
+.stollen__view {
+  position: relative;
+  width: 100%;
+  max-width: 760px;
+  aspect-ratio: 4 / 3;
+  max-height: 62vh;
+  overflow: hidden;
+  border-radius: 20px;
+  background: #0e0907;
+  box-shadow: 0 10px 26px rgb(10 10 30 / 0.35);
+  cursor: crosshair;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  outline: none;
+}
+
+.stollen__view:focus-visible {
+  box-shadow: 0 0 0 4px rgb(242 193 78 / 0.8), 0 10px 26px rgb(10 10 30 / 0.35);
+}
+
+.stollen[data-stage='intro'] .stollen__view {
+  cursor: default;
+}
+
+.stollen__canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* Abblende beim Wechsel von der Straße unter Tage – die Szene setzt die Deckkraft. */
+.stollen__fade {
+  position: absolute;
+  inset: 0;
+  background: #0e0907;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.stollen__score {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  pointer-events: none;
+}
+
+.stollen__chip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 13px 5px 10px;
+  border-radius: 999px;
+  background: rgb(255 246 230 / 0.92);
+  color: var(--cocoa);
+  font-family: var(--font-display);
+  font-size: 1.1rem;
+  transition: background-color 0.3s ease;
+}
+
+.stollen__chip[data-full='true'] {
+  background: #ffe7a6;
+}
+
+.stollen__count {
+  display: inline-block;
+  font-weight: 700;
+  animation: stollen-bump 0.35s ease-out;
+}
+
+.stollen__goal {
+  color: var(--cocoa-soft);
+  font-size: 0.9rem;
+}
+
+@keyframes stollen-bump {
+  0% { transform: scale(1.7); color: var(--berry); }
+  100% { transform: scale(1); }
+}
+
+.stollen__skip {
+  position: absolute;
+  right: 10px;
+  bottom: 10px;
+  padding: 8px 14px;
+  border: 0;
+  border-radius: 999px;
+  background: rgb(10 12 30 / 0.55);
+  color: #fff;
+  font-family: var(--font-display);
+  cursor: pointer;
+}
+
+.stollen__hint {
+  min-height: 2.6em;
+  max-width: 640px;
+  margin: 0;
+  padding: 6px 14px;
+  border-radius: 14px;
+  font-family: var(--font-display);
+  font-size: 1.02rem;
+  color: var(--cocoa);
+  animation: stollen-fade 0.25s ease-out;
+}
+
+.stollen__hint[data-tone='good'] {
+  box-shadow: 0 0 0 3px rgb(242 193 78 / 0.35), 0 2px 8px rgb(60 30 20 / 0.14);
+}
+
+.stollen__hint[data-tone='bad'] {
+  color: var(--berry);
+}
+
+@keyframes stollen-fade {
+  from { opacity: 0.2; transform: translateY(3px); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .stollen__count,
+  .stollen__hint {
+    animation: none;
+  }
+}
