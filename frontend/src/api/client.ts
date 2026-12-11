@@ -59,6 +59,11 @@ export function fetchCalendar(): Promise<{ calendar: CalendarInfo; status: Calen
   return request(calendarPath())
 }
 
+/** Gesamtzahlen aller Straßen – für die Anzeigetafel am Weihnachtsbaum. */
+export function fetchSummary(): Promise<{ streets: number; doorsOpened: number; squirrels: number }> {
+  return request('/api/stats/summary')
+}
+
 export function fetchSnow(location: SnowLocation | null): Promise<SnowReport> {
   if (!location) return request('/api/snow')
   const query = new URLSearchParams({

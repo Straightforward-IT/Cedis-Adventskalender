@@ -40,6 +40,8 @@ import type { FrostedWindows } from './frostedWindows.ts'
 import { createPaperSnowflakes } from './paperSnowflakes.ts'
 import { createSnowGlobe } from './snowGlobe.ts'
 import { createStollenWindow } from './stollenWindow.ts'
+import { createMailbox } from './mailbox.ts'
+import type { Mailbox } from './mailbox.ts'
 import type { StollenWindow } from './stollenWindow.ts'
 import type { StreetSnowGlobe } from './snowGlobe.ts'
 import { listenShake, requestMotion } from '../lib/shake.ts'
@@ -59,6 +61,7 @@ import { createMarket } from './market.ts'
 import { NameTags } from './nameTags.ts'
 import type { InspectAction } from './market.ts'
 import type { Market } from './market.ts'
+import type { BoardStats } from './textures.ts'
 import { MARKET_LOOP, MARKET_WALK_RADIUS, adjacentShopWalk, marketAngle, nearestShopWalk, stationLabel } from './marketLayout.ts'
 import type { HouseAnchors, ShowcaseWindow } from './houseBuilder.ts'
 import {
@@ -503,6 +506,7 @@ export class StreetScene {
   /** Nach der Schneekugel: die Kugel im Fenster von Haus 22. */
   private snowGlobe: { globe: StreetSnowGlobe; day: number } | null = null
   private stollenWindow: { stollen: StollenWindow; day: number } | null = null
+  private mailbox: { mailbox: Mailbox; day: number; done: boolean } | null = null
   /** Aufschrift am Sockel der Schneekugel, z. B. „Annas Weihnachtsstraße“. */
   private globeLabel = 'Weihnachtsstraße'
   /** Lauscht aufs Handy, solange die Schneekugel herangeholt ist. */
@@ -1746,6 +1750,39 @@ export class StreetScene {
     this.stollenWindow!.stollen.group.visible = true
   }
 
+  /**
+   * Weihnachts-Postschalter: Vor Haus `day` steht am Gehweg ein roter Briefkasten. Solange das
+   * Spiel offen ist, quellen Briefe heraus; danach steht die Fahne oben, Briefe flattern davon,
+   * und vorn hängt der Wunschzettel `note` mit Erledigt-Stempel. Mit null ist er weg.
+   */
+  setMailbox(day: number | null, done: boolean, note: readonly string[]): void {
+    const doorX = day === null ? undefined : this.doors.get(day)
+    const spec = day === null ? undefined : this.layout.plots.find((p) => p.spec.day === day)?.spec
+    if (doorX === undefined || !spec) {
+      if (this.mailbox) this.mailbox.mailbox.group.visible = false
+      if (this.inspecting?.id === 'mailbox') this.stopInspecting()
+      return
+    }
+    if (this.mailbox?.day !== day) {
+      if (this.mailbox) {
+        this.mailbox.mailbox.group.removeFromParent()
+        this.mailbox.mailbox.dispose()
+      }
+      const mailbox = createMailbox(note)
+      // Neben der Tür, zur Hausecke hin, vorn am Gehweg – dort steht sonst nichts.
+      const side = doorX <= 0 ? -1 : 1
+      const limit = spec.width / 2 - 0.35
+      mailbox.group.position.set(THREE.MathUtils.clamp(doorX + side * 1.45, -limit, limit), 0, 2.2)
+      this.disposables.push(mailbox)
+      this.stop(day!).group.add(mailbox.group)
+      this.mailbox = { mailbox, day: day!, done }
+    }
+    this.mailbox!.done = done
+    this.mailbox!.mailbox.setDone(done)
+    this.mailbox!.mailbox.group.visible = true
+    if (!done && this.inspecting?.id === 'mailbox') this.stopInspecting()
+  }
+
   /** Aufschrift für das Messingschild am Sockel der Schneekugel. */
   setSnowGlobeLabel(text: string): void {
     this.globeLabel = text
@@ -2135,6 +2172,11 @@ export class StreetScene {
     cat.tail.rotation.z = Math.sin(t * 0.9) * 0.12
   }
 
+  /** Die Gesamtzahlen aller Straßen auf der Anzeigetafel am Baum. */
+  setBoardStats(stats: BoardStats | null): void {
+    this.market.setStats(stats)
+  }
+
   /** Wer auf dem Weihnachtsmarkt zu Besuch ist, richtet sich nach den gelösten Tagen. */
   setMarketGuests(days: readonly number[]): void {
     this.market.setGuests(new Set(days))
@@ -2299,6 +2341,20 @@ export class StreetScene {
           front(world(stollen.group, stollen.center.x, stollen.center.y, stollen.center.z), Math.max(1.2, fitWidth), 38, 0.3)(out)
           // Ein wenig von rechts, damit man auf die Schnittfläche mit Rosinen und Marzipan sieht.
           out.position.x += 0.28
+        },
+      })
+    }
+    const mailbox = this.mailbox
+    if (mailbox?.done && mailbox.mailbox.group.visible) {
+      const box = mailbox.mailbox
+      list.push({
+        id: 'mailbox',
+        label: 'Der Briefkasten vom Postschalter – Wunschzettel erledigt!',
+        object: box.group,
+        // Nah an den Wunschzettel heran, so dass man ihn lesen kann – der Kasten ist oben noch im Bild.
+        view: (out) => {
+          const fitWidth = 0.7 / (2 * Math.tan(THREE.MathUtils.degToRad(38 / 2)) * this.camera.aspect)
+          front(world(box.group, box.center.x, box.center.y + 0.16, box.center.z), Math.max(1.75, fitWidth), 38, 0.3)(out)
         },
       })
     }
@@ -2966,6 +3022,7 @@ export class StreetScene {
     this.updatePresentDrop(dt)
     this.updateSnowGlobe(dt)
     if (this.santaWindows?.windows.group.visible) this.santaWindows.windows.update(this.time.value)
+    if (this.mailbox?.mailbox.group.visible) this.mailbox.mailbox.update(this.time.value)
     // Der Markt bewegt sich nur, wenn man in seiner Nähe ist.
     if (this.camera.position.x > this.layout.gateX - 60) this.market.update(dt, this.camera.position)
 

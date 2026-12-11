@@ -33,7 +33,8 @@ import { HAMBURG, isValidLocation } from './snow.ts'
 import type { SnowService } from './snow.ts'
 import { createMemoryStore, withLegacyCalendar } from './store.ts'
 import type { CalendarStore } from './store.ts'
-import { buildStats } from './stats.ts'
+import { buildStats, publicSummary } from './stats.ts'
+import type { PublicSummary } from './stats.ts'
 import { createTurnstileVerifier } from './turnstile.ts'
 import type { HumanVerifier } from './turnstile.ts'
 
@@ -221,6 +222,20 @@ export function createApp({
       return
     }
     res.json(buildStats(await store.stats(), now()))
+  })
+
+  // --- Anzeigetafel am Weihnachtsbaum: ein paar Gesamtzahlen für alle -----------------
+
+  /** Kurz zwischenspeichern: fast live, aber höchstens alle 20 s ein Durchlauf durch die ganze Datenbank – egal wie viele zuschauen. */
+  const SUMMARY_TTL_MS = 20_000
+  let summaryCache: { at: number; body: PublicSummary } | null = null
+  app.get('/api/stats/summary', syncLimiter, async (_req, res) => {
+    const at = now().getTime()
+    if (!summaryCache || at - summaryCache.at >= SUMMARY_TTL_MS || at < summaryCache.at) {
+      summaryCache = { at, body: publicSummary(buildStats(await store.stats(), now())) }
+    }
+    res.set('Cache-Control', 'public, max-age=20')
+    res.json(summaryCache.body)
   })
 
   // --- Kalender anlegen und verwalten -------------------------------------------------

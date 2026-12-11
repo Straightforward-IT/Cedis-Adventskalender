@@ -37,8 +37,8 @@ import { addFir, addGift, addSnowman, addWallLantern, decoGlow, haloOf } from '.
 import type { Builders } from './props.ts'
 import { buildSleigh, buildStandingSanta } from './sleigh.ts'
 import { buildSquirrel } from './squirrel.ts'
-import { createMarketSigns } from './textures.ts'
-import type { NumberAtlas } from './textures.ts'
+import { STATS_BOARD_ASPECT, createMarketSigns, createStatsBoardTexture } from './textures.ts'
+import type { BoardStats, NumberAtlas } from './textures.ts'
 import { ROAD_WIDTH, TREE_HEIGHT, TREE_Z } from './world.ts'
 
 /*
@@ -65,7 +65,11 @@ const SPOTS = {
   wall: { angle: deg(270), radius: 15.0 },
   oreMountains: { angle: deg(315), radius: 15.3 },
   wheel: { angle: FERRIS_WHEEL.angle, radius: FERRIS_WHEEL.radius },
+  /** Anzeigetafel mit den Gesamtzahlen – neben dem Baum, zum Ankunftsort gedreht. */
+  board: { angle: deg(11), radius: 6.6 },
 } as const
+/** Die Anzeigetafel: Breite und Unterkante der Tafel. */
+const BOARD = { width: 1.9, bottom: 1.4 }
 /** Auf diesem Geschenk sitzt nach Haus 12 die Katze – mit Abstand zum Gleis. */
 const CAT_GIFT_RADIUS = 3.0
 /** Die kleine Eisenbahn fährt auf diesem Kreis um den Baum. */
@@ -174,6 +178,8 @@ export interface Market {
   setOpen(open: boolean, immediate: boolean): void
   /** Die gelösten Tage – danach richten sich die Gäste. */
   setGuests(days: ReadonlySet<number>): void
+  /** Die Gesamtzahlen aller Straßen für die Anzeigetafel (null: noch nicht geladen). */
+  setStats(stats: BoardStats | null): void
   /** Ein Selfie für die Erinnerungswand (null: wieder die Hausnummer). */
   setSelfie(day: number, texture: THREE.Texture | null): void
   /** Was man antippen kann – `viewer` ist der Standort der Kamera. */
@@ -706,6 +712,33 @@ export function createMarket(options: MarketOptions): Market {
     solid.box(x, y - 0.022, z, 0.44, 0.04, 0.07, col(GOLD), { y: 0.25 })
   })
 
+  // Anzeigetafel neben dem Baum: zwei Pfosten, ein Dächlein mit Schnee und Lichtern
+  const boardSpot = at(SPOTS.board.angle, SPOTS.board.radius)
+  const boardFacing = at(0, MARKET_WALK_RADIUS).sub(boardSpot)
+  const boardMatrix = new THREE.Matrix4().makeRotationY(Math.atan2(boardFacing.x, boardFacing.z)).setPosition(boardSpot)
+  const boardHeight = BOARD.width / STATS_BOARD_ASPECT
+  const boardTop = BOARD.bottom + boardHeight
+  inside(b, boardMatrix, () => {
+    const dark = col(WOOD_DARK)
+    const half = BOARD.width / 2
+    for (const side of [-1, 1]) {
+      solid.box(side * (half + 0.06), (boardTop + 0.35) / 2, -0.06, 0.12, boardTop + 0.35, 0.12, dark)
+    }
+    solid.box(0, BOARD.bottom + boardHeight / 2, -0.04, BOARD.width + 0.04, boardHeight + 0.04, 0.06, dark)
+    for (const side of [-1, 1]) {
+      const outer: [number, number] = [side * (half + 0.3), boardTop + 0.2]
+      const ridge: [number, number] = [0, boardTop + 0.62]
+      const [from, to] = side < 0 ? [outer, ridge] : [ridge, outer]
+      solid.slab(from, to, 0.06, 0.24, -0.2, col('#7b3b34'))
+      solid.slab(from, to, 0.08, 0.26, -0.22, col(SNOW), 0.05)
+    }
+    for (let i = 0; i <= 10; i++) {
+      const x = -half - 0.2 + (i / 10) * (BOARD.width + 0.4)
+      marketBulb(b, x, boardTop + 0.16 + (1 - Math.abs(x) / (half + 0.3)) * 0.38, 0.12, multiChain[i % multiChain.length], 0.045)
+    }
+    halo.quad(0, 0.05, 1.0, 3.4, 2.4, haloOf(col('#ffd27a'), 0.25), FLAT, INSIDE)
+  })
+
   const staticMeshes = [
     meshOf(solid.batch.build('lit')),
     meshOf(glow.batch.build('glow'), glowMaterial),
@@ -743,6 +776,26 @@ export function createMarket(options: MarketOptions): Market {
     }]),
   )
   group.add(meshOf(signGeometry, signMaterial))
+
+  // ------------------------------------------------------------ Anzeigetafel: die Zahlen
+  const board = createStatsBoardTexture()
+  textures.push(board.texture)
+  const boardMaterial = new THREE.MeshBasicMaterial({ map: board.texture, color: '#efe6d8' })
+  materials.push(boardMaterial)
+  group.add(
+    meshOf(
+      quadSheet([{
+        matrix: boardMatrix.clone().multiply(new THREE.Matrix4().makeTranslation(0, BOARD.bottom + boardHeight / 2, 0.002)),
+        width: BOARD.width,
+        height: boardHeight,
+        uv: [0, 0, 1, 1],
+      }]),
+      boardMaterial,
+    ),
+  )
+  const boardHit = hitbox(BOARD.width + 0.4, boardTop + 0.7, 0.5)
+  boardHit.applyMatrix4(boardMatrix)
+  group.add(boardHit)
 
   // ------------------------------------------------------------ Erinnerungswand: Nummern und Selfies
   const wallMatrix = spot(wall.angle, wall.radius, Math.PI)
@@ -1500,6 +1553,18 @@ export function createMarket(options: MarketOptions): Market {
         })
       })
       list.push({
+        id: 'market-board',
+        label: 'Anzeigetafel',
+        object: boardHit,
+        view: (out) => {
+          const front = new THREE.Vector3(0, 0, 1).transformDirection(boardMatrix)
+          out.target.set(boardSpot.x, BOARD.bottom + boardHeight / 2 + 0.1, boardSpot.z)
+          out.position.copy(out.target).addScaledVector(front, 4.2)
+          out.position.y += 0.15
+          out.fov = 42
+        },
+      })
+      list.push({
         id: 'market-wall',
         label: photos.size >= TOTAL_DAYS ? 'Alle 24 Erinnerungen!' : 'Deine Erinnerungswand',
         object: wallHit,
@@ -1731,7 +1796,11 @@ export function createMarket(options: MarketOptions): Market {
       }
       return list
     },
-    repaintText: signs.repaint,
+    setStats: board.set,
+    repaintText() {
+      signs.repaint()
+      board.repaint()
+    },
     dispose() {
       herd?.dispose()
       for (const deer of forestDeer) deer.dispose()

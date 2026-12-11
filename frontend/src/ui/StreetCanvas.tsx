@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
+import { fetchSummary } from '../api/client.ts'
+import { LiveBoard, ownCounts } from '../lib/boardStats.ts'
 import { TOTAL_DAYS } from '../lib/calendar.ts'
 import { adventCandles } from '../lib/advent.ts'
 import { isDevPreview } from '../lib/devPreview.ts'
@@ -7,6 +9,7 @@ import { GATE_DAY, SKI_HOUSE_DAY, streetName, TREE_PLACE } from '../lib/places.t
 import { artworkSvg, isComplete, restoreColoring } from '../minigames/games/coloring/artwork.ts'
 import { isBuilt, restoreState as restoreGingerbread } from '../minigames/games/gingerbread/model.ts'
 import { LAMP_COLORS } from '../minigames/games/lights/model.ts'
+import { createOrders } from '../minigames/games/post/model.ts'
 import { restoreState as restoreSnowflakes, windowSvg } from '../minigames/games/snowflake/model.ts'
 import type { StreetScene } from '../scene/StreetScene.ts'
 import { arrived, attachScene, closeHouse, dismissHint, hitSquirrel, selectHouse } from '../state/flow.ts'
@@ -17,6 +20,8 @@ import type { AppState } from '../state/store.ts'
 // nachgeladen, damit Titel und Bedienelemente sofort erscheinen.
 /** Das Haus, aus dessen Fenster der Wichtel ertappt wurde (Spiel „Eingeschneit!“). */
 const ELF_DAY = 9
+/** So oft holt die Anzeigetafel am Baum die Zahlen der anderen Straßen (der Server rechnet sie alle 20 s neu). */
+const BOARD_REFRESH_MS = 30_000
 /** Spuren im Schnee: Das Rentier aus dem Punktebild zieht in den Giebel. */
 const REINDEER_DAY = 2
 /** Weihnachtsbäckerei: Hinter den Fenstern läuft danach das Kuchenband. */
@@ -52,6 +57,12 @@ const SNOWFLAKE_DAY = 19
 const SNOWGLOBE_DAY = 22
 /** Nach Stollen-Bergbau steht ein angeschnittener Stollen im Fenster von Haus 17. */
 const STOLLEN_DAY = 17
+const POST_DAY = 18
+/** Der letzte (kniffligste) Wunschzettel vom Postschalter hängt danach am Briefkasten. */
+const POST_NOTE = (() => {
+  const orders = createOrders(POST_DAY)
+  return orders[orders.length - 1].letter.map((line) => line.text)
+})()
 
 const sceneModule = import('../scene/StreetScene.ts')
 
@@ -115,6 +126,8 @@ function syncScene(scene: StreetScene): () => void {
       scene.setSkiHalfpipe(houseStatus(state, SKI_HOUSE_DAY) === 'completed')
       scene.setSnowGlobe(houseStatus(state, SNOWGLOBE_DAY) === 'completed' ? SNOWGLOBE_DAY : null)
       scene.setStollenWindow(houseStatus(state, STOLLEN_DAY) === 'completed' ? STOLLEN_DAY : null)
+      // Vor Haus 18 steht immer der Briefkasten – nach dem Postschalter mit erledigtem Wunschzettel.
+      scene.setMailbox(POST_DAY, houseStatus(state, POST_DAY) === 'completed', POST_NOTE)
       // Die drei Papierflocken aus Haus 19 kleben an dessen Fensterscheibe.
       const snowflakes = houseStatus(state, SNOWFLAKE_DAY) === 'completed'
         ? restoreSnowflakes(state.progress.games[SNOWFLAKE_DAY]).flakes
@@ -254,6 +267,25 @@ export function StreetCanvas() {
         else if (focusedDay !== null) scene.focusHouse(focusedDay)
         if (place === TREE_PLACE) scene.goToTree()
         if (insideDay !== null) scene.setPaused(true)
+        // Anzeigetafel am Baum: Gesamtzahlen aller Straßen. Eigene Treffer zählen sofort mit,
+        // die der anderen kommen mit dem nächsten Abruf (solange die Seite sichtbar ist).
+        const board = new LiveBoard()
+        const loadBoard = () => {
+          if (document.visibilityState === 'hidden') return
+          fetchSummary()
+            .then((summary) => {
+              if (!cancelled) scene.setBoardStats(board.fromServer(summary, ownCounts(useStore.getState().progress)))
+            })
+            .catch(() => undefined)
+        }
+        loadBoard()
+        const boardTimer = window.setInterval(loadBoard, BOARD_REFRESH_MS)
+        document.addEventListener('visibilitychange', loadBoard)
+        const unsubscribeBoard = useStore.subscribe((state, previous) => {
+          if (state.progress === previous.progress) return
+          const totals = board.fromOwn(ownCounts(state.progress))
+          if (totals) scene.setBoardStats(totals)
+        })
         if (welcome === 'arriving') {
           // Wer weniger Bewegung möchte, bekommt die Begrüßung ohne die Fahrt aus dem Wald.
           const calm = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
@@ -264,6 +296,9 @@ export function StreetCanvas() {
         if (import.meta.env.DEV || isDevPreview()) Object.assign(window, { __street: scene, __store: useStore })
 
         shutDown = () => {
+          window.clearInterval(boardTimer)
+          document.removeEventListener('visibilitychange', loadBoard)
+          unsubscribeBoard()
           unsubscribe()
           attachScene(null)
           scene.dispose()

@@ -184,6 +184,81 @@ export function createMarketSigns(signs: readonly MarketSign[]): SignAtlas {
   }
 }
 
+/** Die Gesamtzahlen auf der Anzeigetafel am Weihnachtsbaum (null: noch nicht geladen). */
+export interface BoardStats {
+  streets: number
+  doorsOpened: number
+  squirrels: number
+}
+
+export interface StatsBoardTexture extends PaintedTexture {
+  set(stats: BoardStats | null): void
+}
+
+/** Breite zu Höhe der Anzeigetafel. */
+export const STATS_BOARD_ASPECT = 1024 / 720
+
+/** Tafel mit Kreide-Optik: Überschrift und drei Zeilen „Was – wie viele“. */
+export function createStatsBoardTexture(): StatsBoardTexture {
+  let stats: BoardStats | null = null
+  const width = 1024
+  const height = 720
+  const format = (value: number | undefined) => (value === undefined ? '…' : value.toLocaleString('de-DE'))
+  const painted = paintedTexture(width, height, (context) => {
+    // Grüne Tafel mit Holzrahmen
+    context.fillStyle = '#6b4a30'
+    context.beginPath()
+    context.roundRect(0, 0, width, height, 34)
+    context.fill()
+    const board = context.createLinearGradient(0, 0, 0, height)
+    board.addColorStop(0, '#2f5547')
+    board.addColorStop(1, '#244238')
+    context.fillStyle = board
+    context.beginPath()
+    context.roundRect(34, 34, width - 68, height - 68, 18)
+    context.fill()
+
+    context.textBaseline = 'middle'
+    context.fillStyle = '#f2c14e'
+    context.textAlign = 'center'
+    context.font = `600 74px ${DISPLAY_FONT}`
+    context.fillText('Alle Straßen zusammen', width / 2, 126, width - 160)
+    context.strokeStyle = 'rgba(255, 244, 221, 0.55)'
+    context.lineWidth = 5
+    context.setLineDash([18, 14])
+    context.beginPath()
+    context.moveTo(110, 198)
+    context.lineTo(width - 110, 198)
+    context.stroke()
+    context.setLineDash([])
+
+    const rows: [string, number | undefined][] = [
+      ['Straßen gebaut', stats?.streets],
+      ['Türchen geöffnet', stats?.doorsOpened],
+      ['Eichhörnchen getroffen', stats?.squirrels],
+    ]
+    rows.forEach(([label, value], index) => {
+      const y = 300 + index * 130
+      context.fillStyle = '#fff4dd'
+      context.textAlign = 'left'
+      context.font = `500 60px ${DISPLAY_FONT}`
+      context.fillText(label, 100, y, 560)
+      context.fillStyle = '#ffd27a'
+      context.textAlign = 'right'
+      context.font = `700 84px ${DISPLAY_FONT}`
+      context.fillText(format(value), width - 100, y, 280)
+    })
+  })
+  painted.texture.anisotropy = 4
+  return {
+    ...painted,
+    set(next) {
+      stats = next
+      painted.repaint()
+    },
+  }
+}
+
 /**
  * Mond in seiner Phase (0 = Neumond, 0,5 = Vollmond). Zunehmend leuchtet – wie bei uns
  * auf der Nordhalbkugel – die rechte Seite, abnehmend die linke. Der dunkle Teil schimmert

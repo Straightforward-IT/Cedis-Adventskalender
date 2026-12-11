@@ -118,3 +118,17 @@ export function buildStats(source: StatsSource, now: Date): Stats {
     list,
   }
 }
+
+/** Was die Anzeigetafel am Weihnachtsbaum zeigt – nur Summen, nichts über einzelne Kalender. */
+export interface PublicSummary {
+  /** Gefütterte Eichhörnchen in allen Kalendern zusammen. */
+  squirrels: number
+  /** Geöffnete Türchen (aufgeschlossene oder gelöste Häuser) in allen Kalendern. */
+  doorsOpened: number
+  /** Angelegte Straßen (Kalender). */
+  streets: number
+}
+
+export function publicSummary(stats: Stats): PublicSummary {
+  return { squirrels: stats.squirrels, doorsOpened: stats.housesOpened, streets: stats.calendars.total }
+}

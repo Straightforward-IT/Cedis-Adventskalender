@@ -243,3 +243,13 @@ describe('GET /api/dev/stats', () => {
     })
   })
 })
+
+describe('GET /api/stats/summary', () => {
+  it('ist öffentlich und liefert nur die Summen', async () => {
+    await withApi({}, async (call) => {
+      const { status, body } = await call('/api/stats/summary')
+      expect(status).toBe(200)
+      expect(body).toEqual({ squirrels: 0, doorsOpened: 0, streets: 0 })
+    })
+  })
+})

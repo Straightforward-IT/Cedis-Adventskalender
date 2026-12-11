@@ -90,6 +90,11 @@ const games: Partial<Record<number, MinigameDefinition>> = {
     layout: 'wide',
     load: () => import('./games/stollen/StollenGame.tsx'),
   },
+  18: {
+    title: 'Der Weihnachts-Postschalter',
+    layout: 'wide',
+    load: () => import('./games/post/PostGame.tsx'),
+  },
   19: {
     title: 'Schneeflocken-Schnitt',
     layout: 'wide',
