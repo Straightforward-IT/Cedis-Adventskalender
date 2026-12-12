@@ -2,6 +2,7 @@ import { MongoClient } from 'mongodb'
 import type { Collection } from 'mongodb'
 import { emptyProgress, mergeProgress } from './calendars.ts'
 import type { CalendarPatch, CalendarRecord, ProgressData } from './calendars.ts'
+import type { WishRecord, WishStatus } from './wishes.ts'
 
 /**
  * Ablage der Kalender und Spielstände.
@@ -16,8 +17,24 @@ export interface CalendarStore {
   mergeProgress(id: string, incoming: ProgressData): Promise<ProgressData>
   /** Rohdaten für die Statistikseite. */
   stats(): Promise<StatsSource>
+  addWish(wish: WishRecord): Promise<void>
+  /** Wunschzettel, neueste zuerst – wahlweise nur einer Straße und/oder mit bestimmtem Status. */
+  wishes(filter: WishFilter): Promise<WishRecord[]>
+  setWishStatus(id: string, status: WishStatus): Promise<WishRecord | null>
   ping(): Promise<boolean>
   close(): Promise<void>
+}
+
+export interface WishFilter {
+  calendarId?: string
+  status?: WishStatus | WishStatus[]
+  limit: number
+}
+
+function matchesWish(wish: WishRecord, filter: WishFilter): boolean {
+  if (filter.calendarId !== undefined && wish.calendarId !== filter.calendarId) return false
+  if (filter.status === undefined) return true
+  return Array.isArray(filter.status) ? filter.status.includes(wish.status) : wish.status === filter.status
 }
 
 /** Alle Kalender (ohne Verwaltungs-Schlüssel) und alle Spielstände – für die Statistikseite. */
@@ -39,6 +56,7 @@ const clone = <T>(value: T): T => structuredClone(value)
 export function createMemoryStore(): CalendarStore {
   const calendars = new Map<string, CalendarRecord>()
   const progress = new Map<string, ProgressData>()
+  const wishes: WishRecord[] = []
   return {
     async create(record) {
       if (calendars.has(record.id)) return false
@@ -71,6 +89,22 @@ export function createMemoryStore(): CalendarStore {
         progress: [...progress].map(([id, p]) => ({ ...clone(p), id, updatedAt: null })),
       }
     },
+    async addWish(wish) {
+      wishes.push(clone(wish))
+    },
+    async wishes(filter) {
+      return wishes
+        .filter((wish) => matchesWish(wish, filter))
+        .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
+        .slice(0, filter.limit)
+        .map(clone)
+    },
+    async setWishStatus(id, status) {
+      const wish = wishes.find((entry) => entry.id === id)
+      if (!wish) return null
+      wish.status = status
+      return clone(wish)
+    },
     async ping() {
       return true
     },
@@ -89,6 +123,15 @@ interface ProgressDoc extends Omit<ProgressData, 'keys' | 'completed' | 'games'>
   completed: Record<string, string>
   games: Record<string, unknown>
   updatedAt: Date
+}
+
+interface WishDoc extends Omit<WishRecord, 'id'> {
+  _id: string
+}
+
+function toWish(doc: WishDoc): WishRecord {
+  const { _id, ...rest } = doc
+  return { ...rest, id: _id }
 }
 
 function toRecord(doc: CalendarDoc): CalendarRecord {
@@ -120,6 +163,9 @@ export function createMongoStore(uri: string): CalendarStore {
   const db = client.db(new URL(uri.replace(/^mongodb(\+srv)?:/, 'http:')).pathname.slice(1) || 'adventskalender')
   const calendars: Collection<CalendarDoc> = db.collection('calendars')
   const progress: Collection<ProgressDoc> = db.collection('progress')
+  const wishes: Collection<WishDoc> = db.collection('wishes')
+  wishes.createIndex({ status: 1, createdAt: -1 }).catch(() => undefined)
+  wishes.createIndex({ calendarId: 1, createdAt: -1 }).catch(() => undefined)
 
   return {
     async create(record) {
@@ -183,6 +229,21 @@ export function createMongoStore(uri: string): CalendarStore {
         calendars: calendarDocs.map((doc) => withoutToken(toRecord(doc))),
         progress: progressDocs.map((doc) => ({ ...toProgress(doc), id: doc._id, updatedAt: doc.updatedAt ?? null })),
       }
+    },
+    async addWish(wish) {
+      const { id, ...rest } = wish
+      await wishes.insertOne({ ...rest, _id: id })
+    },
+    async wishes(filter) {
+      const query: Record<string, unknown> = {}
+      if (filter.calendarId !== undefined) query.calendarId = filter.calendarId
+      if (filter.status !== undefined) query.status = Array.isArray(filter.status) ? { $in: filter.status } : filter.status
+      const docs = await wishes.find(query).sort({ createdAt: -1 }).limit(filter.limit).toArray()
+      return docs.map(toWish)
+    },
+    async setWishStatus(id, status) {
+      const doc = await wishes.findOneAndUpdate({ _id: id }, { $set: { status } }, { returnDocument: 'after' })
+      return doc ? toWish(doc) : null
     },
     async ping() {
       try {

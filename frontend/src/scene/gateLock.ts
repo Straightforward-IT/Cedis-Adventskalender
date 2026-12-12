@@ -139,7 +139,12 @@ export class GateLock {
     if (this.play) return
     this.ensureKey()
     this.placeInLock(1)
-    this.right.attach(this.mount)
+    // Direkt in die Koordinaten des Flügels (wie das Schloss selbst) – egal, wie weit er schon
+    // offen ist. `attach` würde die Lage vor dem geschlossenen Tor behalten: Wird das bei offenem
+    // Tor erneut aufgerufen (jede Änderung am Spielstand), schwebte der Schlüssel sonst in der Luft.
+    this.right.add(this.mount)
+    this.mount.position.copy(INSIDE).sub(this.right.position)
+    this.mount.quaternion.copy(FACING)
     this.mount.visible = true
   }
 

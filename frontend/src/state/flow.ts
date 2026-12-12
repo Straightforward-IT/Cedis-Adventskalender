@@ -1,4 +1,4 @@
-import { ApiError, fetchCalendar, fetchSnow, findDoor, setCalendarId, syncProgress, unlockHouse } from '../api/client.ts'
+import { ApiError, fetchCalendar, fetchOwnWishes, fetchSnow, fetchWishes, findDoor, postWish, setCalendarId, syncProgress, unlockHouse } from '../api/client.ts'
 import type { SnowLocation, UnlockResult } from '../api/types.ts'
 import {
   DEFAULT_CALENDAR_YEAR,
@@ -432,6 +432,54 @@ export function visitTree(): void {
 export function nameAnimal(key: string, name: string): void {
   const clean = name.trim().slice(0, MAX_ANIMAL_NAME)
   updateProgress((progress) => ({ ...progress, names: { ...progress.names, [key]: clean } }))
+}
+
+// ------------------------------------------------------------- Wunschzettel
+
+/** Holt die eigenen und die freigegebenen Wunschzettel (Fehler: dann bleibt der alte Stand). */
+export async function loadWishes(): Promise<void> {
+  const [own, shared] = await Promise.allSettled([fetchOwnWishes(), fetchWishes()])
+  setState((state) => ({
+    wishes: {
+      own: own.status === 'fulfilled' ? own.value.wishes : state.wishes.own,
+      limit: own.status === 'fulfilled' ? own.value.limit : state.wishes.limit,
+      shared: shared.status === 'fulfilled' ? shared.value : state.wishes.shared,
+      loaded: state.wishes.loaded || own.status === 'fulfilled',
+    },
+  }))
+}
+
+/** Am Briefkasten: das Schreibpapier hervorholen. */
+export function openWishWriter(): void {
+  setState({ modal: { kind: 'wishWrite' } })
+  void loadWishes()
+}
+
+/** Am Wunschbrett: alle Zettel lesen. */
+export function openWishBoard(): void {
+  setState({ modal: { kind: 'wishBoard' } })
+}
+
+/** Wirft den Zettel ein. Liefert eine Fehlermeldung – oder null, wenn er im Kasten ist. */
+export async function sendWish(input: { name: string; text: string }): Promise<string | null> {
+  const result = await postWish(input)
+  if (!result.ok) {
+    switch (result.reason) {
+      case 'too_many':
+        void loadWishes()
+        return 'Der Briefkasten ist voll – mehr Wunschzettel passen aus deiner Straße nicht hinein.'
+      case 'invalid':
+        return 'Da stimmt etwas mit dem Zettel nicht. Ist er vielleicht leer oder zu lang?'
+      case 'rate_limited':
+        return 'Das waren gerade sehr viele Briefe. Warte bitte einen Moment.'
+      case 'offline':
+        return 'Die Post ist gerade nicht erreichbar. Versuch es gleich noch einmal.'
+    }
+  }
+  setState((state) => ({ modal: null, wishes: { ...state.wishes, own: [result.wish, ...state.wishes.own] } }))
+  scene?.postWish()
+  showToast('Dein Wunschzettel ist unterwegs zum Weihnachtsmann! ✉️')
+  return null
 }
 
 /** Auf dem Weihnachtsmarkt: zwischen Blick auf den Baum und Blick zu den Buden wechseln. */

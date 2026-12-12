@@ -298,3 +298,56 @@ describe('Fortschritt', () => {
     expect(mergeProgress(stored, incoming).completed[4]).toBe('2026-12-04T09:00:00Z')
   })
 })
+
+describe('Wunschzettel', () => {
+  const STATS = { STATS_TOKEN: 'geheim' }
+
+  it('hängt eingeworfene Zettel erst nach der Freigabe für alle aus', async () => {
+    await withApi({ env: STATS }, async (call) => {
+      const { id } = await create(call)
+      const posted = await call(`/api/calendars/${id}/wishes`, json('POST', { name: '  Mia ', text: 'Einen\u0000 Schlitten\n\n\n\nbitte!' }))
+      expect(posted.status).toBe(201)
+      expect(posted.body.wish).toMatchObject({ name: 'Mia', text: 'Einen Schlitten\n\nbitte!', status: 'pending' })
+
+      // In der eigenen Straße sofort, öffentlich noch nicht.
+      const own = await call(`/api/calendars/${id}/wishes`)
+      expect(own.body.wishes).toHaveLength(1)
+      expect((await call('/api/wishes')).body.wishes).toEqual([])
+
+      // Freigeben nur mit Token.
+      const wishId = posted.body.wish.id
+      expect((await call(`/api/dev/wishes/${wishId}`, json('PATCH', { status: 'approved' }))).status).toBe(401)
+      const list = await call('/api/dev/wishes', { headers: { Authorization: 'Bearer geheim' } })
+      expect(list.body.wishes[0]).toMatchObject({ id: wishId, calendarId: id, status: 'pending' })
+      expect((await call(`/api/dev/wishes/${wishId}`, json('PATCH', { status: 'nope' }, 'geheim'))).status).toBe(400)
+      expect((await call(`/api/dev/wishes/${wishId}`, json('PATCH', { status: 'approved' }, 'geheim'))).status).toBe(200)
+
+      const published = await call('/api/wishes')
+      expect(published.body.wishes).toEqual([{ id: wishId, name: 'M.', text: 'Einen Schlitten\n\nbitte!', createdAt: expect.any(String) }])
+      expect(published.body.wishes[0].calendarId).toBeUndefined()
+    })
+  })
+
+  it('prüft Text und Anzahl – abgelehnte geben den Platz wieder frei', async () => {
+    await withApi({ env: STATS }, async (call) => {
+      const { id } = await create(call)
+      expect((await call(`/api/calendars/${id}/wishes`, json('POST', { text: '   ' }))).status).toBe(400)
+      expect((await call(`/api/calendars/${id}/wishes`, json('POST', { text: 'x'.repeat(241) }))).status).toBe(400)
+      expect((await call(`/api/calendars/${id}/wishes`, json('POST', { text: 'Hi', name: 'n'.repeat(31) }))).status).toBe(400)
+      expect((await call('/api/calendars/gibtsnicht/wishes', json('POST', { text: 'Hi' }))).status).toBe(404)
+
+      const ids: string[] = []
+      for (let i = 0; i < 3; i++) {
+        const { status, body } = await call(`/api/calendars/${id}/wishes`, json('POST', { text: `Wunsch ${i}` }))
+        expect(status).toBe(201)
+        ids.push(body.wish.id)
+      }
+      expect((await call(`/api/calendars/${id}/wishes`, json('POST', { text: 'Noch einer' }))).status).toBe(409)
+
+      await call(`/api/dev/wishes/${ids[0]}`, json('PATCH', { status: 'rejected' }, 'geheim'))
+      const own = await call(`/api/calendars/${id}/wishes`)
+      expect(own.body.wishes.map((wish: { id: string }) => wish.id)).not.toContain(ids[0])
+      expect((await call(`/api/calendars/${id}/wishes`, json('POST', { text: 'Noch einer' }))).status).toBe(201)
+    })
+  })
+})

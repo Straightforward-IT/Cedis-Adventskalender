@@ -24,6 +24,7 @@ import {
   INSIDE,
   STALL,
   addGingerbreadGoods,
+  STOLLEN_ON_COUNTER,
   addOreMountainGoods,
   addStall,
   addStarGoods,
@@ -36,9 +37,10 @@ import { BERRY, BULB_COLORS, GOLD, IRON, PINE, SNOW, WOOD, WOOD_DARK, col } from
 import { addFir, addGift, addSnowman, addWallLantern, decoGlow, haloOf } from './props.ts'
 import type { Builders } from './props.ts'
 import { buildSleigh, buildStandingSanta } from './sleigh.ts'
+import { createStollen } from './stollenWindow.ts'
 import { buildSquirrel } from './squirrel.ts'
-import { STATS_BOARD_ASPECT, createMarketSigns, createStatsBoardTexture } from './textures.ts'
-import type { BoardStats, NumberAtlas } from './textures.ts'
+import { STATS_BOARD_ASPECT, WISH_BOARD_ASPECT, createMarketSigns, createStatsBoardTexture, createWishBoardTexture } from './textures.ts'
+import type { BoardStats, NumberAtlas, WishNote } from './textures.ts'
 import { ROAD_WIDTH, TREE_HEIGHT, TREE_Z } from './world.ts'
 
 /*
@@ -67,7 +69,11 @@ const SPOTS = {
   wheel: { angle: FERRIS_WHEEL.angle, radius: FERRIS_WHEEL.radius },
   /** Anzeigetafel mit den Gesamtzahlen – neben dem Baum, zum Ankunftsort gedreht. */
   board: { angle: deg(11), radius: 6.6 },
+  /** Das Wunschbrett – rechts neben Santas Bühne (vom Baum aus gesehen), zum Baum gedreht. */
+  wishes: { angle: deg(164.5), radius: 15.4 },
 } as const
+/** Das Wunschbrett: Breite und Unterkante der Pinnwand. */
+const WISH_BOARD = { width: 1.9, bottom: 0.7 }
 /** Die Anzeigetafel: Breite und Unterkante der Tafel. */
 const BOARD = { width: 1.9, bottom: 1.4 }
 /** Auf diesem Geschenk sitzt nach Haus 12 die Katze – mit Abstand zum Gleis. */
@@ -168,6 +174,8 @@ export interface MarketOptions {
   numbers: NumberAtlas
   /** Der Baum wurde angetippt. */
   onTreeTap?(): void
+  /** Am Wunschbrett: „Alle lesen“ gedrückt. */
+  onReadWishes?(): void
 }
 
 export interface Market {
@@ -180,6 +188,8 @@ export interface Market {
   setGuests(days: ReadonlySet<number>): void
   /** Die Gesamtzahlen aller Straßen für die Anzeigetafel (null: noch nicht geladen). */
   setStats(stats: BoardStats | null): void
+  /** Die Zettel am Wunschbrett (die ersten sechs hängen dran) – `total`: wie viele es insgesamt sind. */
+  setWishes(notes: readonly WishNote[], total: number): void
   /** Ein Selfie für die Erinnerungswand (null: wieder die Hausnummer). */
   setSelfie(day: number, texture: THREE.Texture | null): void
   /** Was man antippen kann – `viewer` ist der Standort der Kamera. */
@@ -573,6 +583,18 @@ export function createMarket(options: MarketOptions): Market {
     })
   }
 
+  // Auf der Theke der Lebkuchenbude: ein angeschnittener Stollen (wie der aus Haus 17, ohne Spitzhacke) auf einer Tortenplatte
+  const counterStollen = createStollen({ pick: false, rim: col('#b4403a') })
+  {
+    const { x, z, scale, turn, stand } = STOLLEN_ON_COUNTER
+    const holder = place(new THREE.Group(), SPOTS.lebkuchen.angle, SPOTS.lebkuchen.radius, Math.PI)
+    counterStollen.group.scale.setScalar(scale)
+    counterStollen.group.position.set(x, STALL.counter + stand + 0.016 * scale, z)
+    counterStollen.group.rotation.y = turn
+    holder.add(counterStollen.group)
+    group.add(holder)
+  }
+
   // Lichterzelt: Ketten vom Wipfel zu den Masten am Rand, dazu ein Ring von Mast zu Mast
   // Die Masten stehen zwischen den Stationen – so läuft keine Kette mitten durchs Bild.
   const poleAngles = Array.from({ length: 12 }, (_, i) => deg(56.25 + i * 22.5))
@@ -906,6 +928,54 @@ export function createMarket(options: MarketOptions): Market {
   const sleighHit = hitbox(STAGE.length, 2.4, STAGE.depth)
   sleighSpot.add(sleighHit)
   group.add(sleighSpot)
+
+  // ------------------------------------------------------------ Wunschbrett neben der Bühne
+  const wishSpot = spot(SPOTS.wishes.angle, SPOTS.wishes.radius, Math.PI)
+  const wishHeight = WISH_BOARD.width / WISH_BOARD_ASPECT
+  const wishTop = WISH_BOARD.bottom + wishHeight
+  {
+    const pinboard = createBuilders('wunschbrett')
+    inside(pinboard, wishSpot, () => {
+      const dark = col(WOOD_DARK)
+      const half = WISH_BOARD.width / 2
+      for (const side of [-1, 1]) {
+        pinboard.solid.box(side * (half + 0.06), (wishTop + 0.3) / 2, -0.06, 0.12, wishTop + 0.3, 0.12, dark)
+        pinboard.solid.sphere(side * (half + 0.06), 0.03, -0.06, 0.2, 0.07, 0.18, col(SNOW))
+      }
+      pinboard.solid.box(0, WISH_BOARD.bottom + wishHeight / 2, -0.04, WISH_BOARD.width + 0.04, wishHeight + 0.04, 0.06, dark)
+      // Schneehaube und Tannengirlande obendrauf
+      pinboard.solid.box(0, wishTop + 0.08, -0.04, WISH_BOARD.width + 0.36, 0.08, 0.3, col(WOOD))
+      pinboard.solid.sphere(0, wishTop + 0.14, -0.04, half + 0.18, 0.06, 0.17, col(SNOW))
+      const lights = BULB_COLORS.multi.map(col)
+      for (let i = 0; i <= 12; i++) {
+        const x = -half - 0.1 + (i / 12) * (WISH_BOARD.width + 0.2)
+        const y = wishTop + 0.02 - Math.sin((i / 12) * Math.PI * 4) ** 2 * 0.06
+        pinboard.solid.sphere(x, y, 0.06, 0.08, 0.07, 0.05, col(PINE[i % PINE.length]))
+        if (i % 2 === 0) marketBulb(pinboard, x, y - 0.05, 0.1, lights[(i / 2) % lights.length], 0.04)
+      }
+      pinboard.halo.quad(0, 0.05, 0.9, 3.2, 2.2, haloOf(col('#ffd27a'), 0.22), FLAT, INSIDE)
+    })
+    group.add(...toMeshesOf(pinboard))
+  }
+  const wishBoard = createWishBoardTexture()
+  textures.push(wishBoard.texture)
+  const wishMaterial = new THREE.MeshBasicMaterial({ map: wishBoard.texture, color: '#efe6d8' })
+  materials.push(wishMaterial)
+  group.add(
+    meshOf(
+      quadSheet([{
+        matrix: wishSpot.clone().multiply(new THREE.Matrix4().makeTranslation(0, WISH_BOARD.bottom + wishHeight / 2, 0.002)),
+        width: WISH_BOARD.width,
+        height: wishHeight,
+        uv: [0, 0, 1, 1],
+      }]),
+      wishMaterial,
+    ),
+  )
+  const wishHit = hitbox(WISH_BOARD.width + 0.4, wishTop + 0.4, 0.5)
+  wishHit.applyMatrix4(wishSpot)
+  group.add(wishHit)
+  let wishTotal = 0
 
   const santa = new THREE.Group()
   santa.add(meshOf(buildStandingSanta()))
@@ -1565,6 +1635,22 @@ export function createMarket(options: MarketOptions): Market {
         },
       })
       list.push({
+        id: 'market-wishes',
+        label: wishTotal > 0 ? `Das Wunschbrett – ${wishTotal} Wunschzettel` : 'Das Wunschbrett',
+        object: wishHit,
+        view: (out) => {
+          const front = new THREE.Vector3(0, 0, 1).transformDirection(wishSpot)
+          const position = new THREE.Vector3().setFromMatrixPosition(wishSpot)
+          out.target.set(position.x, WISH_BOARD.bottom + wishHeight / 2 - 0.12, position.z)
+          out.position.copy(out.target).addScaledVector(front, 3.3)
+          out.position.y += 0.1
+          out.fov = 42
+        },
+        actions: () => (wishTotal > 0 && options.onReadWishes
+          ? [{ id: 'read-wishes', label: 'Alle Wunschzettel lesen', run: () => options.onReadWishes?.() }]
+          : []),
+      })
+      list.push({
         id: 'market-wall',
         label: photos.size >= TOTAL_DAYS ? 'Alle 24 Erinnerungen!' : 'Deine Erinnerungswand',
         object: wallHit,
@@ -1797,11 +1883,17 @@ export function createMarket(options: MarketOptions): Market {
       return list
     },
     setStats: board.set,
+    setWishes(notes, total) {
+      wishTotal = total
+      wishBoard.set(notes)
+    },
     repaintText() {
       signs.repaint()
       board.repaint()
+      wishBoard.repaint()
     },
     dispose() {
+      counterStollen.dispose()
       herd?.dispose()
       for (const deer of forestDeer) deer.dispose()
       stand.dispose()

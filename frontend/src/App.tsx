@@ -9,6 +9,7 @@ import { SelfieCapture } from './ui/SelfieCapture.tsx'
 import { StreetCanvas } from './ui/StreetCanvas.tsx'
 import { Toast } from './ui/Toast.tsx'
 import { Welcome } from './ui/Welcome.tsx'
+import { WishBoardView, WishWriter } from './ui/Wishes.tsx'
 
 // Der Scanner bringt eine eigene Bibliothek mit und wird erst geladen, wenn er gebraucht wird.
 const QrScanner = lazy(() => import('./ui/QrScanner.tsx'))
@@ -69,6 +70,8 @@ export default function App({ initialInteriorStage = 'game' }: { initialInterior
         </LoadBoundary>
       )}
       {modal?.kind === 'selfie' && <SelfieCapture day={modal.day} enterAfter={modal.enterAfter} />}
+      {modal?.kind === 'wishWrite' && <WishWriter />}
+      {modal?.kind === 'wishBoard' && <WishBoardView />}
 
       {insideDay !== null && <Interior key={insideDay} day={insideDay} initialStage={initialInteriorStage} />}
       {/* Das gleißende Licht aus der Haustür – blendet zwischen Straße und Innenraum über. */}

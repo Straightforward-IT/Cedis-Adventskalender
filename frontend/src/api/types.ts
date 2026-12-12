@@ -66,3 +66,16 @@ export type DoorLookup =
   | { ok: true; day: number; code: string }
   | { ok: false; reason: 'invalid_key' | 'rate_limited' | 'offline' }
   | { ok: false; reason: 'locked'; day: number; opensAt: string | null }
+
+/** Ein Wunschzettel am Wunschbrett (aus irgendeiner Straße, freigegeben). */
+export interface Wish {
+  id: string
+  name: string
+  text: string
+  createdAt: string
+}
+
+/** Ein eigener Wunschzettel – „pending“: Der Weihnachtsmann hat ihn noch nicht gelesen. */
+export interface OwnWish extends Wish {
+  status: 'pending' | 'approved'
+}

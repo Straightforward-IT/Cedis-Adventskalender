@@ -36,6 +36,16 @@ import type { CalendarStore } from './store.ts'
 import { buildStats, publicSummary } from './stats.ts'
 import type { PublicSummary } from './stats.ts'
 import { createTurnstileVerifier } from './turnstile.ts'
+import {
+  MAX_WISHES_PER_CALENDAR,
+  PUBLIC_WISH_LIMIT,
+  isWishStatus,
+  moderationWish,
+  newWish,
+  ownWish,
+  parseWish,
+  publicWish,
+} from './wishes.ts'
 import type { HumanVerifier } from './turnstile.ts'
 
 export interface AppDependencies {
@@ -215,13 +225,60 @@ export function createApp({
 
   // --- Statistik (für /dev/stats) -----------------------------------------------------
 
-  app.get('/api/dev/stats', async (req, res) => {
+  /** Statistik und Freigaben: mit STATS_TOKEN – oder ohne, aber nur außerhalb der Produktion. */
+  const requireStats: Handler = (req, res, next) => {
     const token = /^Bearer\s+(.+)$/i.exec(req.get('authorization') ?? '')?.[1]?.trim()
     if (config.statsToken ? token !== config.statsToken : config.isProduction) {
       res.status(config.statsToken ? 401 : 404).json({ error: config.statsToken ? 'unauthorized' : 'not_found' })
       return
     }
+    next()
+  }
+
+  app.get('/api/dev/stats', requireStats, async (_req, res) => {
     res.json(buildStats(await store.stats(), now()))
+  })
+
+  // --- Wunschzettel: einwerfen, freigeben, am Wunschbrett aufhängen -------------------
+
+  const wishLimiter = rateLimit({
+    windowMs: 60 * 60_000,
+    limit: 10,
+    standardHeaders: 'draft-8',
+    legacyHeaders: false,
+    message: { error: 'rate_limited' },
+  })
+
+  /** Die freigegebenen Zettel aller Straßen – kurz zwischengespeichert wie die Anzeigetafel. */
+  let wishCache: { at: number; body: { wishes: ReturnType<typeof publicWish>[] } } | null = null
+  app.get('/api/wishes', syncLimiter, async (_req, res) => {
+    const at = now().getTime()
+    if (!wishCache || at - wishCache.at >= SUMMARY_TTL_MS || at < wishCache.at) {
+      const wishes = await store.wishes({ status: 'approved', limit: PUBLIC_WISH_LIMIT })
+      wishCache = { at, body: { wishes: wishes.map(publicWish) } }
+    }
+    res.set('Cache-Control', 'public, max-age=20')
+    res.json(wishCache.body)
+  })
+
+  app.get('/api/dev/wishes', requireStats, async (_req, res) => {
+    const wishes = await store.wishes({ limit: 500 })
+    res.json({ wishes: wishes.map(moderationWish) })
+  })
+
+  app.patch('/api/dev/wishes/:wishId', requireStats, async (req, res) => {
+    const status = (req.body as { status?: unknown } | null)?.status
+    if (!isWishStatus(status)) {
+      res.status(400).json({ error: 'invalid_status' })
+      return
+    }
+    const wish = await store.setWishStatus(String(req.params.wishId ?? ''), status)
+    if (!wish) {
+      res.status(404).json({ error: 'wish_not_found' })
+      return
+    }
+    wishCache = null
+    res.json({ wish: moderationWish(wish) })
   })
 
   // --- Anzeigetafel am Weihnachtsbaum: ein paar Gesamtzahlen für alle -----------------
@@ -321,6 +378,30 @@ export function createApp({
       return
     }
     res.json({ ok: true, day, code: keys[day - 1] })
+  })
+
+  // --- Eigene Wunschzettel ------------------------------------------------------------
+
+  /** Abgelehnte verschwinden still aus der eigenen Straße (und geben den Platz wieder frei). */
+  const OWN_WISHES = ['pending', 'approved'] as ('pending' | 'approved')[]
+
+  app.get('/api/calendars/:id/wishes', syncLimiter, loadCalendar, async (_req, res) => {
+    const calendar = res.locals.calendar as CalendarRecord
+    const wishes = await store.wishes({ calendarId: calendar.id, status: OWN_WISHES, limit: MAX_WISHES_PER_CALENDAR })
+    res.json({ wishes: wishes.map(ownWish), limit: MAX_WISHES_PER_CALENDAR })
+  })
+
+  app.post('/api/calendars/:id/wishes', wishLimiter, loadCalendar, async (req, res) => {
+    const calendar = res.locals.calendar as CalendarRecord
+    const input = parseWish(req.body)
+    const existing = await store.wishes({ calendarId: calendar.id, status: OWN_WISHES, limit: MAX_WISHES_PER_CALENDAR })
+    if (existing.length >= MAX_WISHES_PER_CALENDAR) {
+      res.status(409).json({ error: 'too_many_wishes', limit: MAX_WISHES_PER_CALENDAR })
+      return
+    }
+    const wish = newWish(calendar.id, input, now())
+    await store.addWish(wish)
+    res.status(201).json({ wish: ownWish(wish) })
   })
 
   // --- Fortschritt --------------------------------------------------------------------

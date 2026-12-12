@@ -93,7 +93,7 @@ import {
   createSparkleTexture,
   loadPhotoTexture,
 } from './textures.ts'
-import type { NumberAtlas } from './textures.ts'
+import type { NumberAtlas, WishNote } from './textures.ts'
 import { ROAD_CENTER_Z, SIGN_HALF_WIDTH, SIGN_Z, TREE_HEIGHT, TREE_Z } from './world.ts'
 
 export interface HouseState {
@@ -128,6 +128,10 @@ export interface StreetSceneOptions {
   onMarketSpotChange?(label: string | null): void
   /** Auf dem Markt: Schaut die Kamera gerade zum Baum (true) oder hinaus zu den Buden? */
   onMarketViewChange?(towardTree: boolean): void
+  /** Am Briefkasten: „Wunschzettel schreiben“ gedrückt. */
+  onWriteWish?(): void
+  /** Am Wunschbrett: „Alle Wunschzettel lesen“ gedrückt. */
+  onReadWishes?(): void
 }
 
 /** So weit hebt sich die Kamera für den Blick auf den Mond – über alle Dächer hinweg. */
@@ -507,6 +511,8 @@ export class StreetScene {
   private snowGlobe: { globe: StreetSnowGlobe; day: number } | null = null
   private stollenWindow: { stollen: StollenWindow; day: number } | null = null
   private mailbox: { mailbox: Mailbox; day: number; done: boolean } | null = null
+  /** Eigene Wunschzettel im Briefkasten – und wie viele hineinpassen. */
+  private mailboxPosts = { posted: 0, limit: 3 }
   /** Aufschrift am Sockel der Schneekugel, z. B. „Annas Weihnachtsstraße“. */
   private globeLabel = 'Weihnachtsstraße'
   /** Lauscht aufs Handy, solange die Schneekugel herangeholt ist. */
@@ -591,6 +597,7 @@ export class StreetScene {
       time: this.time,
       numbers: this.atlas,
       onTreeTap: () => this.celebrateTree(),
+      onReadWishes: () => this.options.onReadWishes?.(),
     })
     this.marker = this.createMarker()
     const doorLight = this.createDoorLight()
@@ -1752,10 +1759,10 @@ export class StreetScene {
 
   /**
    * Weihnachts-Postschalter: Vor Haus `day` steht am Gehweg ein roter Briefkasten. Solange das
-   * Spiel offen ist, quellen Briefe heraus; danach steht die Fahne oben, Briefe flattern davon,
-   * und vorn hängt der Wunschzettel `note` mit Erledigt-Stempel. Mit null ist er weg.
+   * Spiel offen ist, quellen Briefe heraus; danach nimmt er eigene Wunschzettel an (siehe
+   * `setMailboxPosts`), die Fahne steht oben, und Briefe flattern davon. Mit null ist er weg.
    */
-  setMailbox(day: number | null, done: boolean, note: readonly string[]): void {
+  setMailbox(day: number | null, done: boolean): void {
     const doorX = day === null ? undefined : this.doors.get(day)
     const spec = day === null ? undefined : this.layout.plots.find((p) => p.spec.day === day)?.spec
     if (doorX === undefined || !spec) {
@@ -1768,7 +1775,8 @@ export class StreetScene {
         this.mailbox.mailbox.group.removeFromParent()
         this.mailbox.mailbox.dispose()
       }
-      const mailbox = createMailbox(note)
+      const mailbox = createMailbox()
+      mailbox.setPosted(this.mailboxPosts.posted, this.mailboxPosts.limit)
       // Neben der Tür, zur Hausecke hin, vorn am Gehweg – dort steht sonst nichts.
       const side = doorX <= 0 ? -1 : 1
       const limit = spec.width / 2 - 0.35
@@ -1781,6 +1789,25 @@ export class StreetScene {
     this.mailbox!.mailbox.setDone(done)
     this.mailbox!.mailbox.group.visible = true
     if (!done && this.inspecting?.id === 'mailbox') this.stopInspecting()
+  }
+
+  /** Wie viele eigene Wunschzettel schon im Briefkasten sind (von höchstens `limit`). */
+  setMailboxPosts(posted: number, limit: number): void {
+    if (posted === this.mailboxPosts.posted && limit === this.mailboxPosts.limit) return
+    this.mailboxPosts = { posted, limit }
+    this.mailbox?.mailbox.setPosted(posted, limit)
+    if (this.inspecting?.id === 'mailbox') this.announceInspect()
+  }
+
+  /** Ein Wunschzettel wurde eben eingeworfen: Klappe auf, Umschlag hinein. */
+  postWish(): void {
+    this.mailbox?.mailbox.post()
+  }
+
+  /** Die Zettel am Wunschbrett auf dem Weihnachtsmarkt. */
+  setWishes(notes: readonly WishNote[], total: number): void {
+    this.market.setWishes(notes, total)
+    if (this.inspecting?.id === 'market-wishes') this.announceInspect()
   }
 
   /** Aufschrift für das Messingschild am Sockel der Schneekugel. */
@@ -2349,12 +2376,17 @@ export class StreetScene {
       const box = mailbox.mailbox
       list.push({
         id: 'mailbox',
-        label: 'Der Briefkasten vom Postschalter – Wunschzettel erledigt!',
+        label: this.mailboxPosts.posted >= this.mailboxPosts.limit
+          ? 'Der Briefkasten zum Weihnachtsmann – deine Wunschzettel sind unterwegs!'
+          : 'Der Briefkasten zum Weihnachtsmann',
         object: box.group,
-        // Nah an den Wunschzettel heran, so dass man ihn lesen kann – der Kasten ist oben noch im Bild.
+        actions: () => (this.mailboxPosts.posted < this.mailboxPosts.limit && this.options.onWriteWish
+          ? [{ id: 'write-wish', label: '✉️ Wunschzettel schreiben', run: () => this.options.onWriteWish?.() }]
+          : []),
+        // Nah ans Schild heran, etwas über der Bildmitte – unten liegen Name und Knöpfe.
         view: (out) => {
           const fitWidth = 0.7 / (2 * Math.tan(THREE.MathUtils.degToRad(38 / 2)) * this.camera.aspect)
-          front(world(box.group, box.center.x, box.center.y + 0.16, box.center.z), Math.max(1.75, fitWidth), 38, 0.3)(out)
+          front(world(box.group, box.center.x, box.center.y - 0.02, box.center.z), Math.max(1.75, fitWidth), 38, 0.3)(out)
         },
       })
     }

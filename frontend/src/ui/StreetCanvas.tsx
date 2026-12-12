@@ -5,14 +5,14 @@ import { TOTAL_DAYS } from '../lib/calendar.ts'
 import { adventCandles } from '../lib/advent.ts'
 import { isDevPreview } from '../lib/devPreview.ts'
 import { eveningMoonPhase } from '../lib/moon.ts'
+import { boardWishes } from '../lib/wishes.ts'
 import { GATE_DAY, SKI_HOUSE_DAY, streetName, TREE_PLACE } from '../lib/places.ts'
 import { artworkSvg, isComplete, restoreColoring } from '../minigames/games/coloring/artwork.ts'
 import { isBuilt, restoreState as restoreGingerbread } from '../minigames/games/gingerbread/model.ts'
 import { LAMP_COLORS } from '../minigames/games/lights/model.ts'
-import { createOrders } from '../minigames/games/post/model.ts'
 import { restoreState as restoreSnowflakes, windowSvg } from '../minigames/games/snowflake/model.ts'
 import type { StreetScene } from '../scene/StreetScene.ts'
-import { arrived, attachScene, closeHouse, dismissHint, hitSquirrel, selectHouse } from '../state/flow.ts'
+import { arrived, attachScene, closeHouse, dismissHint, hitSquirrel, loadWishes, openWishBoard, openWishWriter, selectHouse } from '../state/flow.ts'
 import { highlightedDay, houseStatus, isGateOpen, useStore } from '../state/store.ts'
 import type { AppState } from '../state/store.ts'
 
@@ -57,12 +57,10 @@ const SNOWFLAKE_DAY = 19
 const SNOWGLOBE_DAY = 22
 /** Nach Stollen-Bergbau steht ein angeschnittener Stollen im Fenster von Haus 17. */
 const STOLLEN_DAY = 17
+/** Weihnachts-Postschalter: Danach nimmt der Briefkasten davor eigene Wunschzettel an. */
 const POST_DAY = 18
-/** Der letzte (kniffligste) Wunschzettel vom Postschalter hängt danach am Briefkasten. */
-const POST_NOTE = (() => {
-  const orders = createOrders(POST_DAY)
-  return orders[orders.length - 1].letter.map((line) => line.text)
-})()
+/** So oft holt das Wunschbrett die freigegebenen Zettel (der Server rechnet sie alle 20 s neu). */
+const WISHES_REFRESH_MS = 60_000
 
 const sceneModule = import('../scene/StreetScene.ts')
 
@@ -126,8 +124,8 @@ function syncScene(scene: StreetScene): () => void {
       scene.setSkiHalfpipe(houseStatus(state, SKI_HOUSE_DAY) === 'completed')
       scene.setSnowGlobe(houseStatus(state, SNOWGLOBE_DAY) === 'completed' ? SNOWGLOBE_DAY : null)
       scene.setStollenWindow(houseStatus(state, STOLLEN_DAY) === 'completed' ? STOLLEN_DAY : null)
-      // Vor Haus 18 steht immer der Briefkasten – nach dem Postschalter mit erledigtem Wunschzettel.
-      scene.setMailbox(POST_DAY, houseStatus(state, POST_DAY) === 'completed', POST_NOTE)
+      // Vor Haus 18 steht immer der Briefkasten – nach dem Postschalter nimmt er Wunschzettel an.
+      scene.setMailbox(POST_DAY, houseStatus(state, POST_DAY) === 'completed')
       // Die drei Papierflocken aus Haus 19 kleben an dessen Fensterscheibe.
       const snowflakes = houseStatus(state, SNOWFLAKE_DAY) === 'completed'
         ? restoreSnowflakes(state.progress.games[SNOWFLAKE_DAY]).flakes
@@ -252,6 +250,8 @@ export function StreetCanvas() {
           onMarketViewChange: (marketTowardTree) => useStore.setState({ marketTowardTree }),
           onMarketSpotChange: (marketSpot) =>
             useStore.setState((state) => ({ marketSpot, marketStrolled: state.marketStrolled || marketSpot !== null })),
+          onWriteWish: openWishWriter,
+          onReadWishes: openWishBoard,
         })
 
         // Start vor dem Haus von heute – oder vor dem, dessen QR-Code gerade gescannt wurde.
@@ -286,6 +286,21 @@ export function StreetCanvas() {
           const totals = board.fromOwn(ownCounts(state.progress))
           if (totals) scene.setBoardStats(totals)
         })
+        // Wunschzettel: eigene im Briefkasten, alle (freigegebenen) am Wunschbrett auf dem Markt.
+        const showWishes = ({ wishes }: AppState) => {
+          const list = boardWishes(wishes.own, wishes.shared)
+          scene.setWishes(list, list.length)
+          scene.setMailboxPosts(wishes.own.length, wishes.limit)
+        }
+        showWishes(useStore.getState())
+        const unsubscribeWishes = useStore.subscribe((state, previous) => {
+          if (state.wishes !== previous.wishes) showWishes(state)
+        })
+        const refreshWishes = () => {
+          if (document.visibilityState !== 'hidden') void loadWishes()
+        }
+        refreshWishes()
+        const wishTimer = window.setInterval(refreshWishes, WISHES_REFRESH_MS)
         if (welcome === 'arriving') {
           // Wer weniger Bewegung möchte, bekommt die Begrüßung ohne die Fahrt aus dem Wald.
           const calm = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
@@ -297,6 +312,8 @@ export function StreetCanvas() {
 
         shutDown = () => {
           window.clearInterval(boardTimer)
+          window.clearInterval(wishTimer)
+          unsubscribeWishes()
           document.removeEventListener('visibilitychange', loadBoard)
           unsubscribeBoard()
           unsubscribe()

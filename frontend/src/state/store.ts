@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import type { CalendarInfo, CalendarMode, SnowReport } from '../api/types.ts'
+import type { CalendarInfo, CalendarMode, OwnWish, SnowReport, Wish } from '../api/types.ts'
 import { DEFAULT_CALENDAR_YEAR, TOTAL_DAYS } from '../lib/calendar.ts'
 import { GATE_DAY } from '../lib/places.ts'
 import { emptyProgress } from '../lib/storage.ts'
@@ -22,6 +22,10 @@ export type Modal =
   | { kind: 'selfie'; day: number; enterAfter: boolean }
   /** Der goldene Schlüssel aus der Nussknacker-Wache wird ins Tor gesteckt. */
   | { kind: 'gateKey' }
+  /** Am Briefkasten (nach Haus 18): einen Wunschzettel schreiben und einwerfen. */
+  | { kind: 'wishWrite' }
+  /** Am Wunschbrett auf dem Markt: alle Zettel in Ruhe lesen. */
+  | { kind: 'wishBoard' }
   | null
 
 export interface Notice {
@@ -107,6 +111,8 @@ export interface AppState {
   marketStrolled: boolean
   /** Auf dem Markt: Steht gerade der Baum im Bild (true) oder eine Bude? */
   marketTowardTree: boolean
+  /** Wunschzettel: die eigenen (auch ungelesene), die freigegebenen aller Straßen und wie viele man einwerfen darf. */
+  wishes: { own: OwnWish[]; shared: Wish[]; limit: number; loaded: boolean }
 }
 
 export const useStore = create<AppState>()(() => ({
@@ -144,6 +150,7 @@ export const useStore = create<AppState>()(() => ({
   marketSpot: null,
   marketStrolled: false,
   marketTowardTree: true,
+  wishes: { own: [], shared: [], limit: 3, loaded: false },
 }))
 
 type CalendarSlice = Pick<AppState, 'unlockedDays' | 'progress'> & { mode?: CalendarMode }

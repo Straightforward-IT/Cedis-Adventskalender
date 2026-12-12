@@ -5,15 +5,20 @@ import { col, SNOW } from './palette.ts'
 /**
  * Der Briefkasten vom Weihnachts-Postschalter (Haus 18): ein roter Kasten auf einem Holzpfosten
  * am Gehweg. Solange das Spiel offen ist, quellen Briefe aus der Klappe und die Fahne ist unten.
- * Nach dem Lösen steht die Fahne oben, ab und zu flattert ein Brief Richtung Nordpol davon, und
- * vorn am Pfosten hängt der letzte Wunschzettel mit dem Stempel „Erledigt“.
+ * Nach dem Lösen nimmt er eigene Wunschzettel an: Vorn am Pfosten hängt das Schild „Hier
+ * einwerfen!“ mit einem Häkchen je eingeworfenem Zettel, die Fahne steht oben, und ab und zu
+ * flattert ein Brief Richtung Nordpol davon.
  * Ursprung: Fuß des Pfostens auf dem Boden, die Klappe zeigt nach +z (zur Straße).
  */
 export interface Mailbox {
   group: THREE.Group
-  /** Wohin die Kamera beim Heranholen schaut (lokal in `group`): mitten auf den Wunschzettel. */
+  /** Wohin die Kamera beim Heranholen schaut (lokal in `group`): mitten aufs Schild. */
   center: THREE.Vector3
   setDone(done: boolean): void
+  /** So viele eigene Zettel sind schon eingeworfen (von höchstens `limit`). */
+  setPosted(posted: number, limit: number): void
+  /** Ein Zettel wird eingeworfen: Die Klappe geht auf, der Umschlag rutscht hinein. */
+  post(): void
   update(time: number): void
   dispose(): void
 }
@@ -39,74 +44,77 @@ const NOTE_HEIGHT = 0.43
 const NOTE_Y = 0.6
 const FLY_PERIOD = 7
 
-/** Der Wunschzettel als Bild: Kinderschrift auf Linienpapier, darüber der rote Erledigt-Stempel. */
-function drawNote(lines: readonly string[]): HTMLCanvasElement {
-  const canvas = document.createElement('canvas')
+/** Schild vorn am Pfosten: „Wunschzettel an den Weihnachtsmann – hier einwerfen“, darunter, was schon drin ist. */
+function drawSign(canvas: HTMLCanvasElement, posted: number, limit: number): void {
   canvas.width = 520
   canvas.height = 860
   const g = canvas.getContext('2d')!
+  const font = (weight: number, size: number) => `${weight} ${size}px "Fredoka Variable", "Fredoka", ui-rounded, sans-serif`
   g.fillStyle = '#fffaf0'
   g.fillRect(0, 0, canvas.width, canvas.height)
-  g.strokeStyle = '#c4d5ea'
-  g.lineWidth = 2
-  for (let y = 92; y < canvas.height; y += 40) {
-    g.beginPath()
-    g.moveTo(0, y)
-    g.lineTo(canvas.width, y)
-    g.stroke()
-  }
-  g.strokeStyle = '#e8a0a0'
-  g.beginPath()
-  g.moveTo(44, 0)
-  g.lineTo(44, canvas.height)
-  g.stroke()
-
-  g.fillStyle = '#22427a'
-  g.font = '500 27px "Fredoka Variable", "Fredoka", ui-rounded, sans-serif'
+  g.strokeStyle = '#c23a33'
+  g.lineWidth = 14
+  g.strokeRect(18, 18, canvas.width - 36, canvas.height - 36)
+  g.textAlign = 'center'
   g.textBaseline = 'alphabetic'
-  let y = 84
-  const maxWidth = canvas.width - 80
-  for (const [index, line] of lines.entries()) {
-    const words = line.split(' ')
-    let current = ''
-    const flush = (text: string, right = false) => {
-      if (y > canvas.height - 200) return
-      g.fillText(text, right ? canvas.width - 40 - g.measureText(text).width : 58, y)
-      y += 40
-    }
-    for (const word of words) {
-      const next = current ? `${current} ${word}` : word
-      if (g.measureText(next).width > maxWidth && current) {
-        flush(current)
-        current = word
-      } else current = next
-    }
-    if (current) flush(current, index === lines.length - 1)
-  }
 
-  // Der Stempel vom Postschalter.
+  g.fillStyle = '#b02f2f'
+  g.font = font(700, 70)
+  g.fillText('Wunsch-', canvas.width / 2, 130)
+  g.fillText('zettel', canvas.width / 2, 205)
+  g.fillStyle = '#22427a'
+  g.font = font(500, 36)
+  g.fillText('an den', canvas.width / 2, 262)
+  g.fillText('Weihnachtsmann', canvas.width / 2, 306)
+
+  // Ein Umschlag mit Herz
   g.save()
-  g.translate(150, Math.min(y + 70, canvas.height - 100))
-  g.rotate(-0.2)
-  g.strokeStyle = '#b02f2fdd'
-  g.fillStyle = '#b02f2fdd'
+  g.translate(canvas.width / 2, 430)
+  g.rotate(-0.08)
+  g.fillStyle = '#f2e6cf'
+  g.strokeStyle = '#8a6a44'
   g.lineWidth = 6
   g.beginPath()
-  g.arc(0, 0, 92, 0, Math.PI * 2)
+  g.rect(-130, -80, 260, 160)
+  g.fill()
   g.stroke()
-  g.lineWidth = 2.5
   g.beginPath()
-  g.arc(0, 0, 76, 0, Math.PI * 2)
+  g.moveTo(-130, -80)
+  g.lineTo(0, 15)
+  g.lineTo(130, -80)
   g.stroke()
-  g.textAlign = 'center'
-  g.font = '700 34px "Fredoka Variable", "Fredoka", ui-rounded, sans-serif'
-  g.fillText('ERLEDIGT', 0, 4)
-  g.font = '700 46px "Fredoka Variable", "Fredoka", ui-rounded, sans-serif'
-  g.fillText('✓', 0, 52)
-  g.font = '600 15px "Fredoka Variable", "Fredoka", ui-rounded, sans-serif'
-  g.fillText('POSTSCHALTER 18', 0, -36)
+  g.fillStyle = '#c23a33'
+  g.beginPath()
+  g.moveTo(0, 46)
+  g.bezierCurveTo(-46, 14, -26, -22, 0, 0)
+  g.bezierCurveTo(26, -22, 46, 14, 0, 46)
+  g.fill()
   g.restore()
-  return canvas
+
+  g.fillStyle = '#b02f2f'
+  g.font = font(700, 50)
+  g.fillText(posted >= limit ? 'Danke!' : 'Hier einwerfen!', canvas.width / 2, 600)
+
+  // Was schon im Kasten ist: ein Häkchen je Zettel
+  g.fillStyle = '#22427a'
+  g.font = font(500, 32)
+  const status = posted === 0 ? 'Noch leer' : posted >= limit ? 'Alle Zettel sind unterwegs' : `${posted} von ${limit} eingeworfen`
+  g.fillText(status, canvas.width / 2, 680, canvas.width - 80)
+  for (let i = 0; i < limit; i++) {
+    const x = canvas.width / 2 + (i - (limit - 1) / 2) * 90
+    g.strokeStyle = '#22427a'
+    g.lineWidth = 5
+    g.strokeRect(x - 26, 722, 52, 52)
+    if (i < posted) {
+      g.strokeStyle = '#2f8a4f'
+      g.lineWidth = 9
+      g.beginPath()
+      g.moveTo(x - 16, 748)
+      g.lineTo(x - 3, 762)
+      g.lineTo(x + 20, 730)
+      g.stroke()
+    }
+  }
 }
 
 /** Kasten, Pfosten und Schnee – alles, was sich nicht bewegt. */
@@ -170,7 +178,7 @@ function buildEnvelope(): THREE.BufferGeometry {
   return b.batch.build('lit')
 }
 
-export function createMailbox(noteLines: readonly string[]): Mailbox {
+export function createMailbox(): Mailbox {
   const material = new THREE.MeshLambertMaterial({ vertexColors: true })
   const geometries = [buildBody(), buildDoor(), buildFlag(), buildPile(), buildEnvelope()]
   const [bodyGeometry, doorGeometry, flagGeometry, pileGeometry, envelopeGeometry] = geometries
@@ -190,8 +198,12 @@ export function createMailbox(noteLines: readonly string[]): Mailbox {
   const pile = new THREE.Mesh(pileGeometry, material)
   group.add(pile)
 
-  // Der Wunschzettel vorn am Pfosten, mit einer Reißzwecke festgemacht.
-  const texture = new THREE.CanvasTexture(drawNote(noteLines))
+  // Das Schild vorn am Pfosten, mit einer Reißzwecke festgemacht.
+  const signCanvas = document.createElement('canvas')
+  let posted = 0
+  let limit = 3
+  drawSign(signCanvas, posted, limit)
+  const texture = new THREE.CanvasTexture(signCanvas)
   texture.colorSpace = THREE.SRGBColorSpace
   texture.anisotropy = 4
   const noteGeometry = new THREE.PlaneGeometry(NOTE_WIDTH, NOTE_HEIGHT)
@@ -221,6 +233,14 @@ export function createMailbox(noteLines: readonly string[]): Mailbox {
   hit.position.set(0, 0.75, 0.05)
   group.add(hit)
 
+  // Der Umschlag, der beim Einwerfen in die Klappe rutscht.
+  const posting = new THREE.Mesh(envelopeGeometry, material)
+  posting.visible = false
+  group.add(posting)
+  let postRequested = false
+  let postStart = -1
+  const POST_SECONDS = 1.4
+
   let done = false
   const setDone = (value: boolean) => {
     done = value
@@ -238,7 +258,38 @@ export function createMailbox(noteLines: readonly string[]): Mailbox {
     group,
     center: new THREE.Vector3(0, NOTE_Y + 0.04, 0.05),
     setDone,
+    setPosted(count, max) {
+      if (count === posted && max === limit) return
+      posted = count
+      limit = max
+      drawSign(signCanvas, posted, limit)
+      texture.needsUpdate = true
+    },
+    post() {
+      postRequested = true
+    },
     update(time) {
+      if (postRequested) {
+        postRequested = false
+        postStart = time
+      }
+      if (postStart >= 0) {
+        // Klappe auf, Umschlag schwebt heran und rutscht hinein, Klappe zu.
+        const t = (time - postStart) / POST_SECONDS
+        if (t >= 1 || t < 0) {
+          postStart = -1
+          posting.visible = false
+          door.rotation.x = done ? 0 : 0.55
+        } else {
+          const open = Math.sin(Math.min(1, t / 0.85) * Math.PI)
+          door.rotation.x = open * 1.1
+          const slide = THREE.MathUtils.smoothstep(t, 0.1, 0.75)
+          posting.visible = t < 0.75
+          posting.position.set(0, BOX_Y + 0.17 + (1 - slide) * 0.12, FRONT_Z + 0.45 - slide * 0.55)
+          posting.rotation.set(-Math.PI / 2 + 0.3 * (1 - slide), 0, Math.sin(t * 12) * 0.1 * (1 - slide))
+          posting.scale.setScalar(1 - slide * 0.3)
+        }
+      }
       if (!done) {
         // Die Fahne wackelt ein bisschen im Wind.
         flagPivot.rotation.x = Math.sin(time * 1.7) * 0.04

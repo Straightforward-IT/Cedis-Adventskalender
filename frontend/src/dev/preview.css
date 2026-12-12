@@ -193,3 +193,8 @@ a.dev-preview__card:hover { border-color: var(--pine); background: var(--paper);
 .dev-stats__doors li { text-align: center; font-size: 0.75rem; border-radius: 4px; padding: 2px 0; border: 1px solid rgba(127, 127, 127, 0.4); }
 .dev-stats__doors li[data-state='opened'] { background: rgba(230, 180, 60, 0.35); }
 .dev-stats__doors li[data-state='completed'] { background: rgba(70, 170, 90, 0.55); }
+.dev-stats__wishes ul { list-style: none; padding: 0; margin: 0; display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
+.dev-stats__wishes li { border: 1px solid rgba(127, 127, 127, 0.3); border-radius: 10px; padding: 10px 12px; display: grid; gap: 6px; }
+.dev-stats__wish-text { margin: 0; white-space: pre-line; overflow-wrap: anywhere; font-size: 1.05rem; }
+.dev-stats__wish-meta { margin: 0; opacity: 0.7; font-size: 0.85rem; overflow-wrap: anywhere; }
+.dev-stats__wish-actions { display: flex; gap: 8px; flex-wrap: wrap; }

@@ -4,10 +4,12 @@ import type {
   CalendarMode,
   CalendarStatus,
   DoorLookup,
+  OwnWish,
   Reward,
   SnowLocation,
   SnowReport,
   UnlockResult,
+  Wish,
 } from './types.ts'
 import { isDevPreview, PREVIEW_CODE, PREVIEW_KEY } from '../lib/devPreview.ts'
 import type { Progress } from '../lib/storage.ts'
@@ -130,6 +132,51 @@ export async function findDoor(door: { code: string } | { pattern: string }, pre
 export async function syncProgress(progress: Progress): Promise<unknown> {
   const body = await request<{ progress?: unknown }>(`${calendarPath()}/progress`, json('PUT', { progress }))
   return body.progress
+}
+
+// --- Wunschzettel ----------------------------------------------------------------------
+
+/** In der Dev-Vorschau: ein paar Zettel aus „anderen Straßen“ und die eigenen nur im Speicher. */
+const previewWishes: Wish[] = [
+  { id: 'p1', name: 'Mila', text: 'Einen Schlitten, der ganz schnell den Berg runterfährt!', createdAt: '2026-12-01T10:00:00Z' },
+  { id: 'p2', name: 'Opa Heinz', text: 'Dass die ganze Familie an Heiligabend zusammen ist.', createdAt: '2026-12-02T10:00:00Z' },
+  { id: 'p3', name: '', text: 'Ein Hundebaby 🐶 (Mama sagt nein, aber vielleicht du?)', createdAt: '2026-12-03T10:00:00Z' },
+  { id: 'p4', name: 'Jonas', text: 'Lego-Feuerwehr\nund Schnee!!!', createdAt: '2026-12-04T10:00:00Z' },
+  { id: 'p5', name: 'Lea', text: 'Viel Zeit zum Lesen und warme Socken.', createdAt: '2026-12-05T10:00:00Z' },
+]
+const previewOwn: OwnWish[] = []
+
+/** Die freigegebenen Wunschzettel aller Straßen. */
+export async function fetchWishes(): Promise<Wish[]> {
+  if (isDevPreview()) return previewWishes
+  return (await request<{ wishes: Wish[] }>('/api/wishes')).wishes
+}
+
+/** Die eigenen Zettel (eingeworfen, noch nicht abgelehnt) und wie viele es höchstens sein dürfen. */
+export async function fetchOwnWishes(): Promise<{ wishes: OwnWish[]; limit: number }> {
+  if (isDevPreview()) return { wishes: [...previewOwn], limit: 3 }
+  return request(`${calendarPath()}/wishes`)
+}
+
+export type PostWishResult = { ok: true; wish: OwnWish } | { ok: false; reason: 'too_many' | 'invalid' | 'rate_limited' | 'offline' }
+
+export async function postWish(input: { name: string; text: string }): Promise<PostWishResult> {
+  if (isDevPreview()) {
+    if (previewOwn.length >= 3) return { ok: false, reason: 'too_many' }
+    const wish: OwnWish = { id: `own${Date.now()}`, ...input, status: 'pending', createdAt: new Date().toISOString() }
+    previewOwn.unshift(wish)
+    return { ok: true, wish }
+  }
+  try {
+    const body = await request<{ wish: OwnWish }>(`${calendarPath()}/wishes`, json('POST', input))
+    return { ok: true, wish: body.wish }
+  } catch (error) {
+    if (!(error instanceof ApiError)) return { ok: false, reason: 'offline' }
+    if (error.status === 409) return { ok: false, reason: 'too_many' }
+    if (error.status === 400) return { ok: false, reason: 'invalid' }
+    if (error.status === 429) return { ok: false, reason: 'rate_limited' }
+    return { ok: false, reason: 'offline' }
+  }
 }
 
 // --- Anlegen und Verwalten -------------------------------------------------------------

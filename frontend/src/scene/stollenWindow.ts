@@ -221,6 +221,43 @@ function crumbDetails(b: Builder, at: number, salt: number, mirror: boolean): vo
  */
 export function createStollenWindow(width: number): StollenWindow {
   const scale = THREE.MathUtils.clamp((width * 0.86) / (2 * PLATE_HALF + 0.02), 0.8, 1.6)
+  const { group: stollen, dispose: disposeStollen } = createStollen({ pick: true })
+
+  // Der Teller (Oberkante y = 0) steht auf der Fensterbank, der Stollen liegt darauf.
+  // Etwas größer als echt – sonst erkennt man ihn von der Straße aus nicht.
+  stollen.scale.setScalar(scale)
+  stollen.position.y = 0.016 * scale
+
+  const group = new THREE.Group()
+  group.add(stollen)
+
+  // Unsichtbare, großzügige Trefferfläche: Von der Straße aus ist der Stollen nur ein paar
+  // Pixel groß – antippen soll man ihn trotzdem.
+  const plateWidth = 2 * PLATE_HALF * scale
+  const hitGeometry = new THREE.BoxGeometry(plateWidth + 0.1, 0.5, 0.4)
+  const hitMaterial = new THREE.MeshBasicMaterial({ visible: false })
+  const hit = new THREE.Mesh(hitGeometry, hitMaterial)
+  hit.position.set(0, 0.2, 0.05)
+  group.add(hit)
+  return {
+    group,
+    center: new THREE.Vector3(-0.02 * scale, 0.07 * scale, 0),
+    width: plateWidth,
+    dispose: () => {
+      disposeStollen()
+      hitGeometry.dispose()
+      hitMaterial.dispose()
+    },
+  }
+}
+
+/**
+ * Der angeschnittene Stollen auf seinem ovalen Teller, in Originalgröße (Teller gut 60 cm breit,
+ * Unterkante des Tellers bei y = −0,016). `pick`: die kleine Spitzhacke aus dem Bergbau-Spiel
+ * steckt in der Teigfalte; `rim`: Farbe des Tellerrands (sonst grün). Auch die Lebkuchenbude auf dem
+ * Weihnachtsmarkt legt einen aus – dort mit rotem Rand.
+ */
+export function createStollen({ pick: withPick, rim = PLATE_RIM }: { pick: boolean; rim?: THREE.Color }): { group: THREE.Group; dispose(): void } {
   const material = new THREE.MeshLambertMaterial({ vertexColors: true })
   const geometries: THREE.BufferGeometry[] = []
   const stollen = new THREE.Group()
@@ -256,7 +293,7 @@ export function createStollenWindow(width: number): StollenWindow {
   // Ovaler Teller
   b.within(new THREE.Matrix4().makeScale(1, 1, PLATE_DEPTH / PLATE_HALF), () => {
     b.cylinder(0, -0.008, 0, PLATE_HALF, PLATE_HALF + 0.01, 0.016, 32, PLATE)
-    b.within(new THREE.Matrix4().makeRotationX(Math.PI / 2), () => b.torus(0, 0, 0, PLATE_HALF, 0.011, PLATE_RIM))
+    b.within(new THREE.Matrix4().makeRotationX(Math.PI / 2), () => b.torus(0, 0, 0, PLATE_HALF, 0.011, rim))
   })
   // Rosinen, Zitronat und Marzipan an beiden Schnittflächen
   b.within(cutFace, () => crumbDetails(b, 0.001, 11, true))
@@ -278,6 +315,18 @@ export function createStollenWindow(width: number): StollenWindow {
     b.disc(x, 0.0012, z, 0.006 + hash(k, 43) * 0.008, SUGAR, { segments: 8, rotation: { x: -Math.PI / 2 } })
   }
   // Die kleine Spitzhacke steckt schräg in der Teigfalte
+  if (withPick) addPick(b)
+  add(b.batch.build('lit'))
+  return {
+    group: stollen,
+    dispose: () => {
+      for (const geometry of geometries) geometry.dispose()
+      material.dispose()
+    },
+  }
+}
+
+function addPick(b: Builder): void {
   const pick = new THREE.Matrix4().compose(
     // Die Spitze der Hacke sitzt knapp unter der Oberkante der Teigfalte.
     new THREE.Vector3(LEFT + 0.17, TOP - 0.004, -0.03),
@@ -290,33 +339,4 @@ export function createStollenWindow(width: number): StollenWindow {
     b.cylinder(-0.042, -0.004, 0, 0.011, 0.003, 0.064, 6, IRON, { z: Math.PI / 2 + 0.35 })
     b.cylinder(0.042, -0.004, 0, 0.011, 0.004, 0.06, 6, IRON, { z: -Math.PI / 2 - 0.35 })
   })
-  add(b.batch.build('lit'))
-
-  // Der Teller (Oberkante y = 0) steht auf der Fensterbank, der Stollen liegt darauf.
-  // Etwas größer als echt – sonst erkennt man ihn von der Straße aus nicht.
-  stollen.scale.setScalar(scale)
-  stollen.position.y = 0.016 * scale
-
-  const group = new THREE.Group()
-  group.add(stollen)
-
-  // Unsichtbare, großzügige Trefferfläche: Von der Straße aus ist der Stollen nur ein paar
-  // Pixel groß – antippen soll man ihn trotzdem.
-  const plateWidth = 2 * PLATE_HALF * scale
-  const hitGeometry = new THREE.BoxGeometry(plateWidth + 0.1, 0.5, 0.4)
-  const hitMaterial = new THREE.MeshBasicMaterial({ visible: false })
-  const hit = new THREE.Mesh(hitGeometry, hitMaterial)
-  hit.position.set(0, 0.2, 0.05)
-  group.add(hit)
-  return {
-    group,
-    center: new THREE.Vector3(-0.02 * scale, 0.07 * scale, 0),
-    width: plateWidth,
-    dispose: () => {
-      for (const geometry of geometries) geometry.dispose()
-      material.dispose()
-      hitGeometry.dispose()
-      hitMaterial.dispose()
-    },
-  }
 }

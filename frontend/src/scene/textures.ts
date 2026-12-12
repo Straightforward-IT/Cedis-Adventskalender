@@ -259,6 +259,183 @@ export function createStatsBoardTexture(): StatsBoardTexture {
   }
 }
 
+/** Ein Zettel am Wunschbrett. `own`: aus der eigenen Straße, `pending`: noch nicht freigegeben. */
+export interface WishNote {
+  id: string
+  name: string
+  text: string
+  own: boolean
+  pending: boolean
+}
+
+export interface WishBoardTexture extends PaintedTexture {
+  set(notes: readonly WishNote[]): void
+}
+
+/** Breite zu Höhe des Wunschbretts – und wie viele Zettel daran Platz haben. */
+export const WISH_BOARD_ASPECT = 1024 / 800
+export const WISH_BOARD_SLOTS = 6
+
+/** Bricht `text` in höchstens `maxLines` Zeilen um; was nicht passt, endet mit „…“. */
+function wrapLines(context: CanvasRenderingContext2D, text: string, maxWidth: number, maxLines: number): string[] {
+  const lines: string[] = []
+  let cut = false
+  for (const paragraph of text.split('\n')) {
+    let current = ''
+    for (const word of paragraph.split(/\s+/).filter(Boolean)) {
+      const next = current ? `${current} ${word}` : word
+      if (context.measureText(next).width <= maxWidth) {
+        current = next
+        continue
+      }
+      if (current) lines.push(current)
+      // Ein einzelnes überlanges Wort wird hart umbrochen.
+      let rest = word
+      while (context.measureText(rest).width > maxWidth && rest.length > 1) {
+        let end = rest.length - 1
+        while (end > 1 && context.measureText(rest.slice(0, end)).width > maxWidth) end--
+        lines.push(rest.slice(0, end))
+        rest = rest.slice(end)
+      }
+      current = rest
+    }
+    lines.push(current)
+  }
+  if (lines.length > maxLines) {
+    lines.length = maxLines
+    cut = true
+  }
+  if (cut) {
+    let last = lines[maxLines - 1]
+    while (last && context.measureText(`${last}…`).width > maxWidth) last = last.slice(0, -1)
+    lines[maxLines - 1] = `${last.trimEnd()}…`
+  }
+  return lines
+}
+
+/** Kleine, feste Schräglage je Zettel – sieht angepinnt aus und wackelt nicht beim Neuzeichnen. */
+function tiltOf(id: string): number {
+  let hash = 0
+  for (const char of id) hash = (hash * 31 + char.charCodeAt(0)) | 0
+  return ((((hash >>> 0) % 1000) / 1000) - 0.5) * 0.12
+}
+
+const NOTE_PAPERS = ['#fffaf0', '#fdf1d6', '#eef6ff', '#fdeeee', '#f1f8ec']
+
+/** Pinnwand aus Kork: oben das rote Band, darunter bis zu sechs angepinnte Wunschzettel. */
+export function createWishBoardTexture(): WishBoardTexture {
+  let notes: readonly WishNote[] = []
+  const width = 1024
+  const height = 800
+  const painted = paintedTexture(width, height, (context) => {
+    // Holzrahmen und Kork
+    context.fillStyle = '#6b4a30'
+    context.beginPath()
+    context.roundRect(0, 0, width, height, 30)
+    context.fill()
+    context.fillStyle = '#c3935f'
+    context.fillRect(30, 30, width - 60, height - 60)
+    // Korkkrümel – fest verteilt, nicht zufällig bei jedem Zeichnen
+    for (let i = 0; i < 900; i++) {
+      const x = 30 + ((i * 97.13) % (width - 60))
+      const y = 30 + ((i * 61.77 + (i % 7) * 13) % (height - 60))
+      context.fillStyle = i % 3 === 0 ? 'rgba(90, 55, 25, 0.28)' : 'rgba(255, 235, 200, 0.18)'
+      context.fillRect(x, y, 3 + (i % 3), 3 + (i % 2))
+    }
+
+    // Rotes Band mit der Überschrift
+    context.fillStyle = '#b4403a'
+    context.beginPath()
+    context.moveTo(70, 52)
+    context.lineTo(width - 70, 52)
+    context.lineTo(width - 92, 96)
+    context.lineTo(width - 70, 140)
+    context.lineTo(70, 140)
+    context.lineTo(92, 96)
+    context.closePath()
+    context.fill()
+    context.fillStyle = '#ffe7a8'
+    context.textAlign = 'center'
+    context.textBaseline = 'middle'
+    context.font = `600 52px ${DISPLAY_FONT}`
+    context.fillText('Wunschzettel an den Weihnachtsmann', width / 2, 98, width - 230)
+
+    if (notes.length === 0) {
+      context.fillStyle = '#fffaf0'
+      context.save()
+      context.translate(width / 2, 450)
+      context.rotate(-0.03)
+      context.fillRect(-300, -150, 600, 300)
+      context.fillStyle = '#22427a'
+      context.font = `500 40px ${DISPLAY_FONT}`
+      const lines = wrapLines(context, 'Noch hängt hier nichts. Schreib den ersten Wunschzettel – am Briefkasten vor Haus 18!', 520, 5)
+      lines.forEach((line, index) => context.fillText(line, 0, (index - (lines.length - 1) / 2) * 52))
+      context.restore()
+      return
+    }
+
+    const columns = 3
+    const cellWidth = (width - 100) / columns
+    const cellHeight = 300
+    notes.slice(0, WISH_BOARD_SLOTS).forEach((note, index) => {
+      const cx = 50 + cellWidth * ((index % columns) + 0.5)
+      const cy = 178 + cellHeight * (Math.floor(index / columns) + 0.5)
+      const noteWidth = cellWidth - 34
+      const noteHeight = cellHeight - 30
+      context.save()
+      context.translate(cx, cy)
+      context.rotate(tiltOf(note.id))
+      context.shadowColor = 'rgba(40, 20, 5, 0.4)'
+      context.shadowBlur = 14
+      context.shadowOffsetY = 6
+      context.fillStyle = NOTE_PAPERS[index % NOTE_PAPERS.length]
+      context.fillRect(-noteWidth / 2, -noteHeight / 2, noteWidth, noteHeight)
+      context.shadowColor = 'transparent'
+
+      // Reißzwecke
+      context.fillStyle = note.own ? '#e0b44c' : '#d24a45'
+      context.beginPath()
+      context.arc(0, -noteHeight / 2 + 16, 11, 0, Math.PI * 2)
+      context.fill()
+
+      const left = -noteWidth / 2 + 20
+      const textWidth = noteWidth - 40
+      context.textAlign = 'left'
+      context.textBaseline = 'alphabetic'
+      context.fillStyle = '#22427a'
+      context.font = `500 30px ${DISPLAY_FONT}`
+      const lines = wrapLines(context, note.text, textWidth, note.own ? 3 : 5)
+      lines.forEach((line, row) => context.fillText(line, left, -noteHeight / 2 + 66 + row * 37))
+
+      context.textAlign = 'right'
+      context.fillStyle = '#7b3b34'
+      context.font = `600 28px ${DISPLAY_FONT}`
+      context.fillText(note.name ? `– ${note.name}` : '– ohne Namen', noteWidth / 2 - 18, noteHeight / 2 - 20, textWidth)
+
+      if (note.own) {
+        // Eigene Zettel: goldenes Fähnchen oben links
+        context.textAlign = 'left'
+        context.fillStyle = note.pending ? '#5d6f8a' : '#2f6650'
+        context.beginPath()
+        context.roundRect(-noteWidth / 2 + 12, noteHeight / 2 - 92, noteWidth - 24, 36, 10)
+        context.fill()
+        context.fillStyle = '#fff4dd'
+        context.font = `600 22px ${DISPLAY_FONT}`
+        context.fillText(note.pending ? '✉ Deiner – wird noch gelesen' : '★ Deiner – hängt bei allen', -noteWidth / 2 + 24, noteHeight / 2 - 66, noteWidth - 48)
+      }
+      context.restore()
+    })
+  })
+  painted.texture.anisotropy = 4
+  return {
+    ...painted,
+    set(next) {
+      notes = next
+      painted.repaint()
+    },
+  }
+}
+
 /**
  * Mond in seiner Phase (0 = Neumond, 0,5 = Vollmond). Zunehmend leuchtet – wie bei uns
  * auf der Nordhalbkugel – die rechte Seite, abnehmend die linke. Der dunkle Teil schimmert

@@ -1,0 +1,368 @@
+/* ------------------------------------------------------------ Wunschzettel: schreiben und lesen */
+
+.wish-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 7;
+  display: grid;
+  place-items: center;
+  padding: calc(16px + var(--safe-top)) 14px calc(16px + var(--safe-bottom));
+  overflow-y: auto;
+  background: rgb(24 20 54 / 0.62);
+  animation: wish-fade 0.25s ease-out;
+}
+
+@keyframes wish-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes wish-rise {
+  from {
+    opacity: 0;
+    translate: 0 24px;
+    rotate: -2deg;
+  }
+}
+
+/* Der Briefbogen */
+.wish-letter {
+  position: relative;
+  display: grid;
+  gap: 12px;
+  width: min(100%, 460px);
+  padding: 26px 24px 20px;
+  border-radius: 6px;
+  background: #fffaf0;
+  color: var(--cocoa);
+  box-shadow: var(--shadow);
+  rotate: -0.6deg;
+  animation: wish-rise 0.35s ease-out;
+}
+
+.wish-letter__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.wish-letter h2 {
+  margin: 0;
+  color: var(--berry-dark);
+  font-size: 1.6rem;
+}
+
+/* Rechts oben: das Feld für die Briefmarke – beim Einwerfen klebt sie sich drauf. */
+.wish-letter__stamp {
+  position: relative;
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 62px;
+  height: 74px;
+  border: 2px dashed rgb(194 72 60 / 0.45);
+  border-radius: 4px;
+  color: rgb(194 72 60 / 0.55);
+  font-family: var(--font-display);
+  font-size: 0.58rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-align: center;
+  text-transform: uppercase;
+  rotate: 6deg;
+}
+
+/* Klebt die Marke, verschwindet das Feld – ihr Schatten (am Rahmen, damit er die Zähnung nachzeichnet) bleibt. */
+.wish-letter__stamp[data-stamped] {
+  border-color: transparent;
+  filter: drop-shadow(0 1px 1.5px rgb(60 30 10 / 0.45));
+}
+
+/* Die Marke: gezackter Rand (Perforation), roter Grund, goldener Stern, „Nordpol“. */
+.wish-stamp {
+  position: absolute;
+  inset: -6px;
+  display: block;
+  padding: 4px;
+  background: #fff;
+  /* Innen voll, am Rand halbe Löcher im 7-px-Takt: die Zähnung einer Briefmarke. */
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    radial-gradient(circle 2.6px at 3.5px 3.5px, transparent 97%, #000) -3.5px -3.5px / 7px 7px;
+  mask:
+    linear-gradient(#000 0 0) content-box,
+    radial-gradient(circle 2.6px at 3.5px 3.5px, transparent 97%, #000) -3.5px -3.5px / 7px 7px;
+  animation: wish-stamp-on 0.5s cubic-bezier(0.2, 0.9, 0.3, 1.2) both;
+}
+
+.wish-stamp__art {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.wish-stamp__value {
+  fill: #fff4dd;
+  font-family: var(--font-display);
+  font-size: 9px;
+  font-weight: 700;
+}
+
+.wish-stamp__label {
+  fill: #fff4dd;
+  font-family: var(--font-display);
+  font-size: 7px;
+  font-weight: 700;
+  letter-spacing: 0.9px;
+}
+
+/* Poststempel: halb auf der Marke, halb auf dem Brief – mit Datum und Wellenlinien. */
+.wish-postmark {
+  position: absolute;
+  left: -34px;
+  top: 30px;
+  width: 78px;
+  height: 40px;
+  color: rgb(34 66 122 / 0.62);
+  rotate: -10deg;
+  pointer-events: none;
+  animation: wish-postmark 0.25s 0.42s ease-out both;
+}
+
+.wish-postmark text {
+  fill: currentColor;
+  font-family: var(--font-display);
+  font-size: 6px;
+  font-weight: 700;
+  letter-spacing: 0.3px;
+}
+
+@keyframes wish-stamp-on {
+  from {
+    opacity: 0;
+    scale: 2.2;
+    rotate: -18deg;
+    translate: -40px -30px;
+  }
+  70% {
+    opacity: 1;
+    scale: 0.94;
+  }
+}
+
+@keyframes wish-postmark {
+  from {
+    opacity: 0;
+    scale: 1.4;
+  }
+}
+
+
+.wish-letter textarea {
+  display: block;
+  width: 100%;
+  min-height: calc(34px * 5);
+  padding: 0;
+  border: 0;
+  color: #22427a;
+  font-family: var(--font-display);
+  font-size: 1.2rem;
+  line-height: 34px;
+  outline: none;
+  /* Linienpapier, das mit dem Text mitscrollt */
+  background: repeating-linear-gradient(transparent 0 32px, rgb(110 150 200 / 0.35) 32px 34px);
+  background-attachment: local;
+  resize: none;
+}
+
+.wish-letter textarea:focus-visible {
+  background-color: rgb(232 176 74 / 0.1);
+}
+
+.wish-letter__text {
+  position: relative;
+  display: block;
+}
+
+.wish-letter__count {
+  position: absolute;
+  right: 0;
+  bottom: -18px;
+  color: var(--cocoa-soft);
+  font-size: 0.75rem;
+}
+
+.wish-letter__sign {
+  display: grid;
+  justify-items: end;
+  margin: 6px 4px 0 0;
+  color: var(--cocoa-soft);
+  font-family: var(--font-display);
+  font-size: 1rem;
+}
+
+.wish-letter__sign span {
+  color: #22427a;
+  font-size: 1.35rem;
+  font-weight: 500;
+  rotate: -2deg;
+}
+
+.wish-letter__hint,
+.wish-letter__error {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: rgb(248 234 210 / 0.92);
+  font-size: 0.85rem;
+  line-height: 1.4;
+}
+
+.wish-letter__error {
+  background: #fdeeee;
+  color: var(--berry-dark);
+  font-weight: 700;
+}
+
+.wish-letter__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  justify-content: center;
+}
+
+/* Die Leseansicht des Wunschbretts: Kork, darauf die Zettel */
+.wish-board {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  width: min(100%, 760px);
+  max-height: calc(100dvh - 32px - var(--safe-top) - var(--safe-bottom));
+  border: 12px solid #6b4a30;
+  border-radius: 18px;
+  background:
+    radial-gradient(rgb(90 55 25 / 0.22) 1.4px, transparent 1.6px) 0 0 / 11px 11px,
+    radial-gradient(rgb(255 235 200 / 0.2) 1.2px, transparent 1.4px) 5px 6px / 13px 13px,
+    #c3935f;
+  box-shadow: var(--shadow);
+  animation: wish-rise 0.35s ease-out;
+}
+
+.wish-board__header {
+  margin: 14px 14px 4px;
+  padding: 8px 16px;
+  border-radius: 6px;
+  background: var(--berry);
+  color: #ffe7a8;
+  text-align: center;
+}
+
+.wish-board__header h2 {
+  margin: 0;
+  font-size: 1.4rem;
+}
+
+.wish-board__header p {
+  margin: 0;
+  color: var(--cream);
+  font-size: 0.9rem;
+}
+
+.wish-board__list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(200px, 100%), 1fr));
+  gap: 18px;
+  margin: 0;
+  padding: 14px 16px 18px;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.wish-note {
+  position: relative;
+  display: grid;
+  align-content: space-between;
+  gap: 8px;
+  padding: 22px 14px 12px;
+  background: #fffaf0;
+  color: #22427a;
+  box-shadow: 0 6px 12px rgb(40 20 5 / 0.35);
+  rotate: -1.2deg;
+}
+
+.wish-note:nth-child(3n + 2) {
+  background: #fdf1d6;
+  rotate: 1deg;
+}
+
+.wish-note:nth-child(3n) {
+  background: #eef6ff;
+  rotate: -0.4deg;
+}
+
+/* Reißzwecke */
+.wish-note::before {
+  content: '';
+  position: absolute;
+  top: 6px;
+  left: 50%;
+  width: 14px;
+  height: 14px;
+  margin-left: -7px;
+  border-radius: 50%;
+  background: #d24a45;
+  box-shadow: 0 2px 2px rgb(0 0 0 / 0.3);
+}
+
+.wish-note[data-own]::before {
+  background: var(--gold);
+}
+
+.wish-note__text {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 1.05rem;
+  line-height: 1.35;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.wish-note__name {
+  margin: 0;
+  color: #7b3b34;
+  font-family: var(--font-display);
+  font-weight: 600;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
+.wish-note__tag {
+  margin: 0;
+  padding: 4px 8px;
+  border-radius: 8px;
+  background: #2f6650;
+  color: #fff4dd;
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+.wish-note__tag[data-pending] {
+  background: #5d6f8a;
+}
+
+.wish-board__footer {
+  display: flex;
+  justify-content: center;
+  padding: 0 14px 14px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wish-overlay,
+  .wish-letter,
+  .wish-board,
+  .wish-stamp,
+  .wish-postmark {
+    animation: none;
+  }
+}

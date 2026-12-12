@@ -54,8 +54,109 @@ function write(key: string, value: string): void {
   }
 }
 
-const statsUrl = (source: Source) =>
-  CAN_SWITCH && source === 'production' ? '/prod-api/dev/stats' : `${BASE_URL}/api/dev/stats`
+const apiUrl = (source: Source, path: string) =>
+  CAN_SWITCH && source === 'production' ? `/prod-api${path}` : `${BASE_URL}/api${path}`
+const statsUrl = (source: Source) => apiUrl(source, '/dev/stats')
+
+type WishStatus = 'pending' | 'approved' | 'rejected'
+
+interface ModeratedWish {
+  id: string
+  calendarId: string
+  name: string
+  text: string
+  status: WishStatus
+  createdAt: string
+}
+
+const WISH_GROUPS: { status: WishStatus; title: string }[] = [
+  { status: 'pending', title: 'Warten auf Freigabe' },
+  { status: 'approved', title: 'Hängen in allen Straßen' },
+  { status: 'rejected', title: 'Abgelehnt' },
+]
+
+/** Wunschzettel freigeben: erst dann hängen sie am Wunschbrett aller Straßen. */
+function WishModeration({ source, token, calendars }: { source: Source; token: string; calendars: CalendarStats[] }) {
+  const [wishes, setWishes] = useState<ModeratedWish[] | null>(null)
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState<string | null>(null)
+  const auth: Record<string, string> = token ? { Authorization: `Bearer ${token}` } : {}
+  const names = new Map(calendars.map((calendar) => [calendar.id, calendar.recipientName]))
+
+  useEffect(() => {
+    const controller = new AbortController()
+    fetch(apiUrl(source, '/dev/wishes'), { headers: token ? { Authorization: `Bearer ${token}` } : {}, signal: controller.signal })
+      .then(async (response) => {
+        if (!response.ok) throw new Error(`Wunschzettel: Fehler ${response.status}`)
+        setWishes(((await response.json()) as { wishes: ModeratedWish[] }).wishes)
+        setError('')
+      })
+      .catch((reason: unknown) => {
+        if (!controller.signal.aborted) setError(reason instanceof Error ? reason.message : 'Nicht erreichbar.')
+      })
+    return () => controller.abort()
+  }, [source, token, calendars])
+
+  const decide = async (id: string, status: WishStatus) => {
+    setBusy(id)
+    try {
+      const response = await fetch(apiUrl(source, `/dev/wishes/${encodeURIComponent(id)}`), {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', ...auth },
+        body: JSON.stringify({ status }),
+      })
+      if (!response.ok) throw new Error(`Fehler ${response.status}`)
+      const { wish } = (await response.json()) as { wish: ModeratedWish }
+      setWishes((list) => list?.map((entry) => (entry.id === wish.id ? wish : entry)) ?? null)
+      setError('')
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Nicht erreichbar.')
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  const actions: Record<WishStatus, { status: WishStatus; label: string }[]> = {
+    pending: [{ status: 'approved', label: 'Freigeben ✓' }, { status: 'rejected', label: 'Ablehnen ✕' }],
+    approved: [{ status: 'rejected', label: 'Abhängen ✕' }],
+    rejected: [{ status: 'approved', label: 'Doch freigeben ✓' }],
+  }
+
+  return (
+    <section aria-labelledby="stats-wishes">
+      <h2 id="stats-wishes">Wunschzettel {wishes && `(${wishes.filter((wish) => wish.status === 'pending').length} offen)`}</h2>
+      {error && <p role="alert">{error}</p>}
+      {!wishes ? <p>Lädt …</p> : WISH_GROUPS.map(({ status, title }) => {
+        const group = wishes.filter((wish) => wish.status === status)
+        if (group.length === 0 && status !== 'pending') return null
+        return (
+          <div key={status} className="dev-stats__wishes">
+            <h3>{title} ({group.length})</h3>
+            {group.length === 0 ? <p>Nichts offen. 🎄</p> : (
+              <ul>
+                {group.map((wish) => (
+                  <li key={wish.id}>
+                    <p className="dev-stats__wish-text">{wish.text}</p>
+                    <p className="dev-stats__wish-meta">
+                      – {wish.name || <em>ohne Namen</em>} · Straße {names.get(wish.calendarId) || wish.calendarId} · {dateTime(wish.createdAt)}
+                    </p>
+                    <div className="dev-stats__wish-actions">
+                      {actions[status].map((action) => (
+                        <button key={action.status} type="button" disabled={busy === wish.id} onClick={() => void decide(wish.id, action.status)}>
+                          {action.label}
+                        </button>
+                      ))}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )
+      })}
+    </section>
+  )
+}
 
 const dateTime = (iso: string) =>
   new Date(iso).toLocaleString('de-DE', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Europe/Berlin' })
@@ -235,6 +336,7 @@ export default function StatsPage() {
       )}
       {stats && (
         <>
+          <WishModeration source={source} token={token} calendars={stats.list} />
           <section aria-labelledby="stats-calendars">
             <h2 id="stats-calendars">Kalender (Instanzen)</h2>
             <div className="dev-preview__grid">

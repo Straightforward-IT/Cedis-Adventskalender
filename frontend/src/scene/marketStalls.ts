@@ -390,6 +390,9 @@ export function addHangingBauble(b: Builders, x: number, y: number, z: number, r
   b.solid.sphere(x - radius * 0.35, y + radius * 0.35, z + radius * 0.75, radius * 0.18, radius * 0.18, radius * 0.1, col('#ffffff'))
 }
 
+/** Mitte der Lebkuchen-Theke: Hier liegt ein angeschnittener Stollen (eigenes Modell, siehe market.ts). */
+export const STOLLEN_ON_COUNTER = { x: -0.04, z: STALL.depth / 2 + 0.14, scale: 1.2, turn: -0.12, stand: 0.13 }
+
 /** Waren der Lebkuchenbude: Herzen am Vordach, Stapel auf der Theke, ein großes Herz im Giebel. */
 export function addGingerbreadGoods(b: Builders): void {
   const { solid, rnd } = b
@@ -405,7 +408,7 @@ export function addGingerbreadGoods(b: Builders): void {
   const wafer = col('#f3e7cf')
   const almond = col('#e9cf9f')
   const toppings = [col('#3e2418'), col(ICING), col('#9a5a2e')]
-  for (const [x, count, kind] of [[-1.15, 4, 0], [-0.55, 3, 1], [0.95, 5, 2]] as const) {
+  for (const [x, count, kind] of [[-1.18, 4, 0], [-0.64, 3, 1], [1.1, 5, 2]] as const) {
     for (let i = 0; i < count; i++) {
       const y = C + 0.03 + i * 0.05
       const cx = x + rnd.range(-0.02, 0.02)
@@ -425,14 +428,26 @@ export function addGingerbreadGoods(b: Builders): void {
       }
     }
   }
+  // Tortenplatte mit Fuß für den Stollen: weiß mit Goldrand
+  {
+    const { x, z, stand } = STOLLEN_ON_COUNTER
+    solid.cylinder(x, C + 0.01, z, 0.12, 0.14, 0.02, 20, col('#e7ecf5'))
+    solid.cylinder(x, C + stand / 2, z, 0.035, 0.05, stand - 0.02, 14, col('#e7ecf5'))
+    // Die Platte ist oval wie der Stollenteller – so ragt sie nicht über die Thekenkante.
+    solid.within(new THREE.Matrix4().makeTranslation(x, 0, z).multiply(new THREE.Matrix4().makeScale(1, 1, 0.42)), () => {
+      solid.cylinder(0, C + stand - 0.008, 0, 0.4, 0.38, 0.016, 28, col('#f4f1ee'))
+      solid.cylinder(0, C + stand - 0.016, 0, 0.41, 0.41, 0.006, 28, col(GOLD))
+    })
+  }
   // Teller mit Dominosteinen: Schokolade außen, innen Lebkuchen, Gelee und Marzipan
-  solid.cylinder(0.42, C + 0.02, front + 0.14, 0.2, 0.17, 0.025, 20, col('#e7ecf5'))
-  solid.cylinder(0.42, C + 0.034, front + 0.14, 0.2, 0.2, 0.004, 20, col('#c9d2e4'))
+  // (in der Mitte der Theke liegt der Stollen auf einer Tortenplatte – siehe STOLLEN_ON_COUNTER)
+  solid.cylinder(0.62, C + 0.02, front + 0.14, 0.2, 0.17, 0.025, 20, col('#e7ecf5'))
+  solid.cylinder(0.62, C + 0.034, front + 0.14, 0.2, 0.2, 0.004, 20, col('#c9d2e4'))
   const layers = [col('#7a4220'), col('#b0353a'), col('#f1d9a6')]
   for (let i = 0; i < 7; i++) {
     const angle = (i / 6) * Math.PI * 2
     const r = i === 6 ? 0 : 0.105
-    const px = 0.42 + Math.cos(angle) * r
+    const px = 0.62 + Math.cos(angle) * r
     const pz = front + 0.14 + Math.sin(angle) * r
     const turn = angle + rnd.range(-0.3, 0.3)
     solid.box(px, C + 0.07, pz, 0.065, 0.065, 0.065, col('#3e2418'), { y: turn })
