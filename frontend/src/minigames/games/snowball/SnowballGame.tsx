@@ -11,7 +11,10 @@ import './snowball.css'
 /** Unterer Teil der Fläche: Hier wird im Schnee gerollt statt geworfen. */
 const ROLL_ZONE = 0.24
 
-export default function SnowballGame({ savedState, saveState, completedBefore, onComplete }: MinigameProps) {
+export default function SnowballGame({ savedState: stored, saveState, completedBefore, onComplete }: MinigameProps) {
+  // Ein schon gelöstes Haus wird wiederholt: Ein fertiger Spielstand beginnt von vorn, ein
+  // halb gespielter Wiederholungsversuch geht weiter.
+  const [savedState] = useState(() => (completedBefore && restoreHits(stored) >= GOAL ? undefined : stored))
   const canvas = useRef<HTMLCanvasElement>(null)
   const scene = useRef<SnowballScene | null>(null)
   const [startHits] = useState(() => restoreHits(savedState))

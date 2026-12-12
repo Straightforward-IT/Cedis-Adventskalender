@@ -14,7 +14,10 @@ const DRAG = 8
 
 const schlag = (n: number) => (n === 1 ? 'ein Schlag' : `${n} Schläge`)
 
-export default function StollenGame({ savedState, saveState, completedBefore, onComplete }: MinigameProps) {
+export default function StollenGame({ savedState: stored, saveState, completedBefore, onComplete }: MinigameProps) {
+  // Ein schon gelöstes Haus wird wiederholt: Ein fertiger Spielstand beginnt von vorn, ein
+  // halb gespielter Wiederholungsversuch geht weiter.
+  const [savedState] = useState(() => (completedBefore && isDone(restoreMine(stored)) ? undefined : stored))
   const canvas = useRef<HTMLCanvasElement>(null)
   const view = useRef<HTMLDivElement>(null)
   const fade = useRef<HTMLDivElement>(null)

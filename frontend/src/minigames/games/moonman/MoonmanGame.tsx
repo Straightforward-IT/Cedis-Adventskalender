@@ -33,7 +33,10 @@ function hint(stage: Stage, ball: number, weak: boolean): string {
   }
 }
 
-export default function MoonmanGame({ savedState, saveState, completedBefore, onComplete }: MinigameProps) {
+export default function MoonmanGame({ savedState: stored, saveState, completedBefore, onComplete }: MinigameProps) {
+  // Ein schon gelöstes Haus wird wiederholt: Ein fertiger Spielstand beginnt von vorn, ein
+  // halb gespielter Wiederholungsversuch geht weiter.
+  const [savedState] = useState(() => (completedBefore && DECOR.every((d) => restoreProgress(stored)?.decor.includes(d)) ? undefined : stored))
   const canvas = useRef<HTMLCanvasElement>(null)
   const scene = useRef<MoonScene | null>(null)
   const [stage, setStage] = useState<Stage>('intro')

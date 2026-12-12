@@ -8,7 +8,10 @@ import './cookiejump.css'
 
 type Stage = 'ready' | 'play' | 'done'
 
-export default function CookieJumpGame({ savedState, saveState, completedBefore, onComplete }: MinigameProps) {
+export default function CookieJumpGame({ savedState: stored, saveState, completedBefore, onComplete }: MinigameProps) {
+  // Ein schon gelöstes Haus wird wiederholt: Ein fertiger Spielstand beginnt von vorn, ein
+  // halb gespielter Wiederholungsversuch geht weiter.
+  const [savedState] = useState(() => (completedBefore && restore(stored) >= GOAL ? undefined : stored))
   const canvas = useRef<HTMLCanvasElement>(null)
   const [start] = useState(() => restore(savedState))
   const world = useRef(createWorld(start))

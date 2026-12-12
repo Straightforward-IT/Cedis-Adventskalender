@@ -40,7 +40,10 @@ function courseHint(cue: SkiMeter['cue']): { icon: string; text: string } | null
   return { icon: '↓', text: `Unter ${cue.kind === 'cane' ? 'der Zuckerstange' : 'dem Baumstamm'} ducken` }
 }
 
-export default function SkiGame({ day, savedState, saveState, completedBefore, onComplete }: MinigameProps) {
+export default function SkiGame({ day, savedState: stored, saveState, completedBefore, onComplete }: MinigameProps) {
+  // Ein schon gelöstes Haus wird wiederholt: Ein fertiger Spielstand beginnt von vorn, ein
+  // halb gespielter Wiederholungsversuch geht weiter.
+  const [savedState] = useState(() => (completedBefore && restoreProgress(stored).finished ? undefined : stored))
   const canvas = useRef<HTMLCanvasElement>(null)
   const view = useRef<HTMLDivElement>(null)
   const stageAction = useRef<HTMLButtonElement>(null)

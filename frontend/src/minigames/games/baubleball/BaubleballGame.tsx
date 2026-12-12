@@ -7,7 +7,10 @@ import { GOAL, meter, restore, simulate, SPOTS, sweetZone } from './model.ts'
 import type { Flight } from './model.ts'
 import './baubleball.css'
 
-export default function BaubleballGame({ savedState, saveState, completedBefore, onComplete }: MinigameProps) {
+export default function BaubleballGame({ savedState: stored, saveState, completedBefore, onComplete }: MinigameProps) {
+  // Ein schon gelöstes Haus wird wiederholt: Ein fertiger Spielstand beginnt von vorn, ein
+  // halb gespielter Wiederholungsversuch geht weiter.
+  const [savedState] = useState(() => (completedBefore && restore(stored).scored >= GOAL ? undefined : stored))
   const canvas = useRef<HTMLCanvasElement>(null)
   const scene = useRef<BaubleballScene | null>(null)
   const [start] = useState(() => restore(savedState))

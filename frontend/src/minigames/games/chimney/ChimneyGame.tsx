@@ -311,7 +311,10 @@ function Room({ state, effect, selfie, onAct }: {
   )
 }
 
-export default function ChimneyGame({ day, savedState, saveState, completedBefore, onComplete }: MinigameProps) {
+export default function ChimneyGame({ day, savedState: stored, saveState, completedBefore, onComplete }: MinigameProps) {
+  // Ein schon gelöstes Haus wird wiederholt: Ein fertiger Spielstand beginnt von vorn, ein
+  // halb gespielter Wiederholungsversuch geht weiter.
+  const [savedState] = useState(() => (completedBefore && restoreRoom(stored).escaped ? undefined : stored))
   const selfie = useStore((store) => store.selfies[day] ?? null)
   const [state, setState] = useState<RoomState>(() => restoreRoom(savedState))
   const [stage, setStage] = useState<Stage>(() => {

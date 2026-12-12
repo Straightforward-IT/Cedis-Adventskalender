@@ -271,7 +271,10 @@ function ratioLabel(ratio: number) {
   return Math.abs(ratio) === 1 ? arrow : `${arrow} ×${Math.abs(ratio)}`
 }
 
-export default function FirewoodGame({ savedState, saveState, completedBefore, onComplete }: MinigameProps) {
+export default function FirewoodGame({ savedState: stored, saveState, completedBefore, onComplete }: MinigameProps) {
+  // Ein schon gelöstes Haus wird wiederholt: Ein fertiger Spielstand beginnt von vorn, ein
+  // halb gespielter Wiederholungsversuch geht weiter.
+  const [savedState] = useState(() => (completedBefore && restoreSplit(stored) >= GOAL ? undefined : stored))
   const [split, setSplit] = useState(() => restoreSplit(savedState))
   const [logs, setLogs] = useState<LogSetup[]>(() => buildRound(LEVELS[Math.min(restoreSplit(savedState), LEVELS.length - 1)]))
   /** Der gemeinsame Drehwinkel – jeder Scheit dreht sich mit seiner Übersetzung mit. */

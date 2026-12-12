@@ -67,7 +67,10 @@ function Lamp({ at, angle, color, lit, index }: { at: Point; angle: number; colo
   )
 }
 
-export default function LightsGame({ savedState, saveState, completedBefore, onComplete }: MinigameProps) {
+export default function LightsGame({ savedState: stored, saveState, completedBefore, onComplete }: MinigameProps) {
+  // Ein schon gelöstes Haus wird wiederholt: Ein fertiger Spielstand beginnt von vorn, ein
+  // halb gespielter Wiederholungsversuch geht weiter.
+  const [savedState] = useState(() => (completedBefore && isDone(restore(stored)) ? undefined : stored))
   const [cables, setCables] = useState<CableState[]>(() => restore(savedState))
   const [active, setActive] = useState<number | null>(null)
   const [touched, setTouched] = useState(false)

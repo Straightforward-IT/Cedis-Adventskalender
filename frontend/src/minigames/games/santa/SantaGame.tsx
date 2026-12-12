@@ -92,7 +92,10 @@ function Santa({ mood }: { mood: Mood }) {
   )
 }
 
-export default function SantaGame({ savedState, saveState, completedBefore, onComplete }: MinigameProps) {
+export default function SantaGame({ savedState: stored, saveState, completedBefore, onComplete }: MinigameProps) {
+  // Ein schon gelöstes Haus wird wiederholt: Ein fertiger Spielstand beginnt von vorn, ein
+  // halb gespielter Wiederholungsversuch geht weiter.
+  const [savedState] = useState(() => (completedBefore && restoreCheckpoint(stored) >= SECTIONS.length ? undefined : stored))
   const [checkpoint, setCheckpoint] = useState(() => restoreCheckpoint(savedState))
   const [stage, setStage] = useState<Stage>(() => {
     const restored = restoreCheckpoint(savedState)

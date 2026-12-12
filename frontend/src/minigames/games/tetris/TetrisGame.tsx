@@ -106,7 +106,10 @@ function Preview({ kind }: { kind: number }) {
   )
 }
 
-export default function TetrisGame({ savedState, saveState, completedBefore, onComplete }: MinigameProps) {
+export default function TetrisGame({ savedState: stored, saveState, completedBefore, onComplete }: MinigameProps) {
+  // Ein schon gelöstes Haus wird wiederholt: Ein fertiger Spielstand beginnt von vorn, ein
+  // halb gespielter Wiederholungsversuch geht weiter.
+  const [savedState] = useState(() => (completedBefore && restore(stored).rows >= GOAL ? undefined : stored))
   const canvas = useRef<HTMLCanvasElement>(null)
   const [start] = useState(() => restore(savedState))
   const game = useRef<Game>(null as unknown as Game)

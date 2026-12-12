@@ -24,7 +24,10 @@ function cupLabel(cup: Cup): string {
   return describe({ base: cup.base, extra: cup.extra })
 }
 
-export default function GluehweinGame({ savedState, saveState, completedBefore, onComplete }: MinigameProps) {
+export default function GluehweinGame({ savedState: stored, saveState, completedBefore, onComplete }: MinigameProps) {
+  // Ein schon gelöstes Haus wird wiederholt: Ein fertiger Spielstand beginnt von vorn, ein
+  // halb gespielter Wiederholungsversuch geht weiter.
+  const [savedState] = useState(() => (completedBefore && restoreHappy(stored) >= GOAL ? undefined : stored))
   const canvas = useRef<HTMLCanvasElement>(null)
   const overlay = useRef<HTMLDivElement>(null)
   const scene = useRef<GluehweinScene | null>(null)

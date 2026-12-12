@@ -22,7 +22,10 @@ function waveLabel(world: World): string {
   return `Welle ${shown} / ${LAST_WAVE}`
 }
 
-export default function NutcrackerGame({ savedState, saveState, completedBefore, onComplete }: MinigameProps) {
+export default function NutcrackerGame({ savedState: stored, saveState, completedBefore, onComplete }: MinigameProps) {
+  // Ein schon gelöstes Haus wird wiederholt: Ein fertiger Spielstand beginnt von vorn, ein
+  // halb gespielter Wiederholungsversuch geht weiter.
+  const [savedState] = useState(() => (completedBefore && (restore(stored)?.wave ?? 0) >= LAST_WAVE ? undefined : stored))
   const canvas = useRef<HTMLCanvasElement>(null)
   const world = useRef<World>(createWorld(restore(savedState)))
   const scene = useRef<Scene>({ ghost: null, selected: null, effects: [] })

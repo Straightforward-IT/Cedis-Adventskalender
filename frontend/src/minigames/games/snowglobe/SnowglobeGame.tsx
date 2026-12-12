@@ -186,7 +186,10 @@ function draw(ctx: CanvasRenderingContext2D, sim: Sim, width: number, height: nu
 
 const coarsePointer = () => typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches
 
-export default function SnowglobeGame({ savedState, saveState, completedBefore, onComplete }: MinigameProps) {
+export default function SnowglobeGame({ savedState: stored, saveState, completedBefore, onComplete }: MinigameProps) {
+  // Ein schon gelöstes Haus wird wiederholt: Ein fertiger Spielstand beginnt von vorn, ein
+  // halb gespielter Wiederholungsversuch geht weiter.
+  const [savedState] = useState(() => (completedBefore && restoreState(stored).solved ? undefined : stored))
   const [state, setState] = useState<SnowglobeState>(() => restoreState(savedState))
   /** Anzeige: Prozent der Flocken in der Luft. */
   const [percent, setPercent] = useState(0)
