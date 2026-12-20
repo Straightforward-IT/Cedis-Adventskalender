@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fetchReward, unlockHouse } from '../api/client.ts'
 import { isDevPreview, PREVIEW_KEY } from '../lib/devPreview.ts'
+import { encodeHaircut, applyPreset, finishedHaircut, serializeBarber } from '../minigames/games/barber/model.ts'
 import { restoreState as restoreSnowflakes } from '../minigames/games/snowflake/model.ts'
 import * as storage from '../lib/storage.ts'
 import { bootstrap, completeGame, finishSelfie, saveGameState, submitScan, submitToken } from '../state/flow.ts'
@@ -98,6 +99,15 @@ describe('Dev-Routen', () => {
     expect(flakes).toHaveLength(3)
     expect(flakes.every(Boolean)).toBe(true)
   })
+
+  it('setzt Santa nach Haus 20 eine fertige Frisur auf', () => {
+    expect(finishedHaircut(stateFor('/dev/tree').progress.games[20])).not.toBeNull()
+    expect(stateFor('/dev/street?day=20').progress.games[20]).toBeUndefined()
+    expect(finishedHaircut(stateFor('/dev/street?day=21').progress.games[20])).not.toBeNull()
+    // Wiederholung im Barbershop: Die letzte Frisur ist da, ein frisches Spiel nicht.
+    expect(finishedHaircut(stateFor('/dev/game/20?completed=true').progress.games[20])).not.toBeNull()
+    expect(stateFor('/dev/game/20').progress.games[20]).toBeUndefined()
+  })
 })
 
 describe('Vorschau-Isolation', () => {
@@ -126,6 +136,18 @@ describe('Vorschau-Isolation', () => {
     expect(useStore.getState().progress.games[1]).toEqual({ moves: 7 })
     expect(useStore.getState().progress.completed[1]).toBeTruthy()
     expect(storage.saveProgress).not.toHaveBeenCalled()
+  })
+
+  it('ein neuer Haarschnitt löscht Santas fertige Frisur nicht, ein fertiger ersetzt sie', () => {
+    const done = encodeHaircut(applyPreset('glatze'))
+    saveGameState(20, serializeBarber(null, applyPreset('glatze')))
+    saveGameState(20, { v: 1, cut: encodeHaircut(applyPreset('punk')), done: null })
+    expect(useStore.getState().progress.games[20]).toEqual({ v: 1, cut: encodeHaircut(applyPreset('punk')), done })
+    saveGameState(20, serializeBarber(null, applyPreset('wikinger')))
+    expect(finishedHaircut(useStore.getState().progress.games[20])).toBe(encodeHaircut(applyPreset('wikinger')))
+    // Andere Häuser bleiben unberührt.
+    saveGameState(5, { done: null })
+    expect(useStore.getState().progress.games[5]).toEqual({ done: null })
   })
 
   it('behält Selfies im Testzustand und schreibt nicht in IndexedDB', () => {

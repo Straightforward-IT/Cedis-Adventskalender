@@ -36,7 +36,10 @@ import type { TimeUniform } from './materials.ts'
 import { BERRY, BULB_COLORS, GOLD, IRON, PINE, SNOW, WOOD, WOOD_DARK, col } from './palette.ts'
 import { addFir, addGift, addSnowman, addWallLantern, decoGlow, haloOf } from './props.ts'
 import type { Builders } from './props.ts'
-import { buildSleigh, buildStandingSanta } from './sleigh.ts'
+import { decodeHaircut } from '../minigames/games/barber/model.ts'
+import { createHairRig } from './santaHair.ts'
+import type { HairRig } from './santaHair.ts'
+import { buildSleigh, buildStandingSanta, SANTA_HEAD_Y } from './sleigh.ts'
 import { createStollen } from './stollenWindow.ts'
 import { buildSquirrel } from './squirrel.ts'
 import { STATS_BOARD_ASPECT, WISH_BOARD_ASPECT, createMarketSigns, createStatsBoardTexture, createWishBoardTexture } from './textures.ts'
@@ -104,6 +107,9 @@ const COUNTER_CAT = { x: -0.88, z: STALL.depth / 2 + 0.1, y: STALL.counter + 0.0
  * 2,72 m Radius und 2,7 m Höhe (siehe `addChristmasTree`), es sitzt knapp innerhalb des Randes.
  */
 const HOPPER = { radius: 2.47, y: 2.5 + 2.7 * (1 - 2.47 / 2.72) + 0.03, time: 0.3, length: 0.34, height: 0.18 }
+
+/** Nahaufnahme von Santas Frisur: Blickpunkt und Kamera relativ zu seinem Standplatz. */
+const SANTA_LOOK = { target: new THREE.Vector3(0, 0.3, 0), camera: new THREE.Vector3(0, 0.56, 3.3) }
 
 /** Welche Gäste nach welchem gelösten Haus auf dem Markt auftauchen. */
 const GUEST_DAYS = {
@@ -188,6 +194,11 @@ export interface Market {
   setGuests(days: ReadonlySet<number>): void
   /** Die Gesamtzahlen aller Straßen für die Anzeigetafel (null: noch nicht geladen). */
   setStats(stats: BoardStats | null): void
+  /**
+   * Die zuletzt fertig gemachte Frisur aus dem Barbershop (Haus 20) als Code – oder null. Mit Frisur
+   * steht Santa kahl mit seinen neuen Haaren da (die Mütze in der Hand) und ist immer zu Besuch.
+   */
+  setSantaHaircut(code: string | null): void
   /** Die Zettel am Wunschbrett (die ersten sechs hängen dran) – `total`: wie viele es insgesamt sind. */
   setWishes(notes: readonly WishNote[], total: number): void
   /** Ein Selfie für die Erinnerungswand (null: wieder die Hausnummer). */
@@ -978,10 +989,23 @@ export function createMarket(options: MarketOptions): Market {
   let wishTotal = 0
 
   const santa = new THREE.Group()
-  santa.add(meshOf(buildStandingSanta()))
-  santa.position.set(1.05, STAGE.height + 0.86, 0.8)
+  const classicSanta = meshOf(buildStandingSanta())
+  santa.add(classicSanta)
+  /** Wo Santa auf der Bühne steht (er hüpft etwas darüber) – in den Koordinaten von `sleighSpot`. */
+  const santaBase = new THREE.Vector3(1.05, STAGE.height + 0.86, 0.8)
+  santa.position.copy(santaBase)
   santa.visible = false
   sleighSpot.add(santa)
+  // Nach dem Barbershop (Haus 20): kahler Kopf mit der Frisur aus dem Spiel, die Mütze in der
+  // linken Hand. Alles wird erst gebaut, wenn es eine Frisur gibt.
+  let styledSanta: THREE.Mesh | null = null
+  let santaHair: HairRig | null = null
+  let santaHit: THREE.Mesh | null = null
+  let haircut: string | null = null
+  let haircutInput: string | null | undefined
+  /** Beim Heranholen dreht sich Santa einmal stolz um sich selbst (Startzeit, −1: gerade nicht). */
+  let santaSpin = -1
+  const SANTA_SPIN_SECONDS = 4
 
   let herd: MeadowHerd | null = null
   // Ein paar Rentiere grasen auf kleinen Lichtungen im Wald rund um den Markt.
@@ -1435,6 +1459,10 @@ export function createMarket(options: MarketOptions): Market {
   let power = 0
   let targetPower = 0
   let guests = new Set<number>()
+  /** Santa ist da, wenn er nach Haus 11 zu Besuch kommt – oder seine neue Frisur zeigen will. */
+  const updateSantaVisible = () => {
+    santa.visible = guests.has(GUEST_DAYS.santa) || haircut !== null
+  }
   const applyPower = () => {
     for (const material of [glowMaterial, haloMaterial]) material.uniforms.uPower.value = power
     const open = power > 0.4
@@ -1508,9 +1536,15 @@ export function createMarket(options: MarketOptions): Market {
         seller.position.y = (index < 3 ? 0.5 : 0) + hop * 0.1
       })
       if (santa.visible) {
+        let spin = 0
+        if (santaSpin >= 0) {
+          const progress = (t - santaSpin) / SANTA_SPIN_SECONDS
+          if (progress >= 1 || progress < 0) santaSpin = -1
+          else spin = THREE.MathUtils.smootherstep(progress, 0, 1) * TAU
+        }
         santa.rotation.z = Math.sin(t * 2.2) * 0.1
-        santa.rotation.y = Math.sin(t * 0.6) * 0.3
-        santa.position.y = STAGE.height + 0.86 + Math.abs(Math.sin(t * 2.2)) * 0.05
+        santa.rotation.y = Math.sin(t * 0.6) * 0.3 + spin
+        santa.position.y = santaBase.y + Math.abs(Math.sin(t * 2.2)) * 0.05
       }
       if (catRoot.visible) {
         catTail.rotation.y = Math.sin(t * 1.3) * 0.45 + Math.max(0, Math.sin(t * 0.37)) ** 8 * Math.sin(t * 14) * 0.25
@@ -1535,7 +1569,7 @@ export function createMarket(options: MarketOptions): Market {
     },
     setGuests(days) {
       guests = new Set(days)
-      santa.visible = guests.has(GUEST_DAYS.santa)
+      updateSantaVisible()
       catRoot.visible = guests.has(GUEST_DAYS.cat)
       carousel.squirrel.visible = guests.has(GUEST_DAYS.squirrel)
       moonman.visible = guests.has(GUEST_DAYS.moonman)
@@ -1656,6 +1690,26 @@ export function createMarket(options: MarketOptions): Market {
         object: wallHit,
         view: inspectView(at(wall.angle, wall.radius, 2.5), wall.angle, 5.4, 0, 44),
       })
+      if (haircut && santa.visible && santaHit) {
+        list.push({
+          id: 'market-santa',
+          label: 'Santa mit frischer Frisur – vom Barber Klaus!',
+          object: santaHit,
+          // Santa steht auf der Bühne – der Tipp soll ihn treffen, nicht den Schlitten dahinter.
+          pickBonus: 1.5,
+          view: (out) => {
+            // Von der festen Standhöhe aus, nicht vom Hüpfen – sonst wackelt die Kamera mit.
+            out.target.copy(santaBase).add(SANTA_LOOK.target)
+            out.position.copy(santaBase).add(SANTA_LOOK.camera)
+            sleighSpot.localToWorld(out.target)
+            sleighSpot.localToWorld(out.position)
+            out.fov = 34
+          },
+          focus: (on) => {
+            if (on) santaSpin = time.value
+          },
+        })
+      }
       list.push({
         id: 'market-sleigh',
         label: santa.visible ? 'Santa ist da!' : 'Santas Schlitten',
@@ -1882,6 +1936,34 @@ export function createMarket(options: MarketOptions): Market {
       }
       return list
     },
+    setSantaHaircut(code) {
+      if (code === haircutInput) return
+      haircutInput = code
+      const cut = code ? decodeHaircut(code) : null
+      haircut = cut ? code : null
+      if (cut) {
+        if (!styledSanta) {
+          styledSanta = meshOf(buildStandingSanta({ classicHair: false, hat: 'hand' }))
+          santa.add(styledSanta)
+        }
+        if (!santaHair) {
+          // Die Haare sitzen in der Kopfmitte und schwanken mit Santa mit.
+          santaHair = createHairRig(solidMaterial, { detail: 0 })
+          santaHair.group.position.set(0, SANTA_HEAD_Y, 0)
+          santa.add(santaHair.group)
+        }
+        if (!santaHit) {
+          santaHit = hitbox(0.9, 1.9, 0.8, 0)
+          santaHit.position.set(0, 0.15, 0)
+          santa.add(santaHit)
+        }
+        santaHair.set(cut)
+      }
+      classicSanta.visible = !cut
+      if (styledSanta) styledSanta.visible = Boolean(cut)
+      if (santaHair) santaHair.group.visible = Boolean(cut)
+      updateSantaVisible()
+    },
     setStats: board.set,
     setWishes(notes, total) {
       wishTotal = total
@@ -1893,6 +1975,7 @@ export function createMarket(options: MarketOptions): Market {
       wishBoard.repaint()
     },
     dispose() {
+      santaHair?.dispose()
       counterStollen.dispose()
       herd?.dispose()
       for (const deer of forestDeer) deer.dispose()

@@ -127,13 +127,28 @@ function cuff(b: Builder, at: THREE.Vector3, along: THREE.Vector3, radius: numbe
   b.within(new THREE.Matrix4().compose(at, quaternion, new THREE.Vector3(1, 1, 1)), () => b.torus(0, 0, 0, radius, tube, col('#fff8ee')))
 }
 
+/** Kopfmitte des stehenden Weihnachtsmanns über seiner Bauchmitte (siehe `buildStandingSanta`). */
+export const SANTA_HEAD_Y = 0.66
+
+export interface StandingSantaOptions {
+  /**
+   * Die klassischen weißen Haare an Seiten und Hinterkopf, Wuschelbart und Schnurrbart.
+   * Ohne sie ist der Kopf kahl – dann trägt er die Frisur aus dem Barbershop (Haus 20).
+   */
+  classicHair?: boolean
+  /** Zipfelmütze auf dem Kopf, in der linken Hand (damit man die Frisur sieht) oder gar nicht. */
+  hat?: 'head' | 'hand' | 'none'
+  /** Stehend auf der Bühne oder sitzend im Barbierstuhl. Oberkörper, Arme und Kopf bleiben gleich. */
+  pose?: 'standing' | 'sitting'
+}
+
 /**
  * Der Weihnachtsmann, wie er auf dem Markt auf seiner Bühne steht und winkt – in der Machart der
  * Wichtel: rundes Gesicht mit Brille und Glanz in den Augen, dicker Wuschelbart, Zipfelmütze,
  * Mantel mit Fellbesatz, Fäustlinge und Stiefel. Ursprung in der Bauchmitte (wie `buildSanta`),
  * die Füße stehen 0,86 m darunter; er schaut nach +z.
  */
-export function buildStandingSanta(): THREE.BufferGeometry {
+export function buildStandingSanta({ classicHair = true, hat = 'head', pose = 'standing' }: StandingSantaOptions = {}): THREE.BufferGeometry {
   const b = new Builder()
   const red = col('#d33b33')
   const redDark = col('#a62a24')
@@ -143,8 +158,18 @@ export function buildStandingSanta(): THREE.BufferGeometry {
   const mitten = col('#2f5d3a')
   const v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z)
 
-  // Beine und Stiefel mit Fellstulpen
+  // Beine und Stiefel mit Fellstulpen – stehend gerade, sitzend nach vorn angewinkelt
   for (const side of [-1, 1]) {
+    if (pose === 'sitting') {
+      const knee = v(side * 0.17, -0.42, 0.42)
+      limb(b, v(side * 0.15, -0.36, 0.05), knee, 0.13, 0.12, redDark)
+      b.sphere(knee.x, knee.y, knee.z, 0.12, 0.12, 0.12, redDark)
+      limb(b, knee, v(side * 0.17, -0.78, 0.46), 0.12, 0.11, redDark)
+      b.sphere(side * 0.17, -0.88, 0.52, 0.13, 0.08, 0.19, black)
+      b.cylinder(side * 0.17, -0.85, 0.46, 0.12, 0.12, 0.12, 12, black)
+      cuff(b, v(side * 0.17, -0.78, 0.46), v(0, 1, 0), 0.12, 0.05)
+      continue
+    }
     limb(b, v(side * 0.15, -0.38, 0), v(side * 0.16, -0.7, 0.02), 0.12, 0.11, redDark)
     b.sphere(side * 0.16, -0.79, 0.07, 0.13, 0.08, 0.19, black)
     b.cylinder(side * 0.16, -0.76, 0.0, 0.12, 0.12, 0.12, 12, black)
@@ -181,11 +206,13 @@ export function buildStandingSanta(): THREE.BufferGeometry {
   })
 
   // Kopf
-  const hy = 0.66
+  const hy = SANTA_HEAD_Y
   b.sphere(0, hy, 0, 0.21, 0.21, 0.2, skin)
   // Weiße Haare an den Seiten und hinten
-  for (const [x, y, z, r] of [[-0.17, 0.02, -0.04, 0.09], [0.17, 0.02, -0.04, 0.09], [0, 0.03, -0.13, 0.12]] as const) {
-    b.sphere(x, hy + y, z, r, r, r, fur)
+  if (classicHair) {
+    for (const [x, y, z, r] of [[-0.17, 0.02, -0.04, 0.09], [0.17, 0.02, -0.04, 0.09], [0, 0.03, -0.13, 0.12]] as const) {
+      b.sphere(x, hy + y, z, r, r, r, fur)
+    }
   }
   // Augen mit Glanzpunkt, darüber buschige Brauen und eine kleine runde Brille
   for (const side of [-1, 1]) {
@@ -203,27 +230,42 @@ export function buildStandingSanta(): THREE.BufferGeometry {
   // Knollennase
   b.sphere(0, hy - 0.015, 0.21, 0.045, 0.04, 0.04, col('#ec9a82'))
   // Wuschelbart aus vielen Bällchen, Schnurrbart darüber
-  for (const [x, y, z, r] of [
-    [0, -0.12, 0.13, 0.17], [-0.12, -0.08, 0.1, 0.11], [0.12, -0.08, 0.1, 0.11],
-    [0, -0.24, 0.13, 0.13], [-0.08, -0.2, 0.12, 0.1], [0.08, -0.2, 0.12, 0.1],
-    [0, -0.33, 0.12, 0.08], [-0.16, -0.01, 0.07, 0.07], [0.16, -0.01, 0.07, 0.07],
-  ] as const) {
-    b.sphere(x, hy + y, z, r, r * 0.95, r * 0.8, fur)
-  }
-  for (const side of [-1, 1]) {
-    b.within(new THREE.Matrix4().makeRotationZ(side * 0.35).setPosition(side * 0.055, hy - 0.06, 0.2), () => {
-      b.sphere(0, 0, 0, 0.07, 0.032, 0.035, fur)
-    })
+  if (classicHair) {
+    for (const [x, y, z, r] of [
+      [0, -0.12, 0.13, 0.17], [-0.12, -0.08, 0.1, 0.11], [0.12, -0.08, 0.1, 0.11],
+      [0, -0.24, 0.13, 0.13], [-0.08, -0.2, 0.12, 0.1], [0.08, -0.2, 0.12, 0.1],
+      [0, -0.33, 0.12, 0.08], [-0.16, -0.01, 0.07, 0.07], [0.16, -0.01, 0.07, 0.07],
+    ] as const) {
+      b.sphere(x, hy + y, z, r, r * 0.95, r * 0.8, fur)
+    }
+    for (const side of [-1, 1]) {
+      b.within(new THREE.Matrix4().makeRotationZ(side * 0.35).setPosition(side * 0.055, hy - 0.06, 0.2), () => {
+        b.sphere(0, 0, 0, 0.07, 0.032, 0.035, fur)
+      })
+    }
   }
   // Lächeln unter dem Schnurrbart
   b.sphere(0, hy - 0.1, 0.205, 0.035, 0.018, 0.012, col('#8a3a34'))
 
-  // Zipfelmütze mit Fellkrempe und weißem Bommel
-  b.within(new THREE.Matrix4().makeTranslation(0, hy, 0).multiply(new THREE.Matrix4().makeScale(0.82, 0.9, 0.82)), () => {
-    addElfHat(b, 0, -0.04, 0, red, redDark, -0.5, fur)
-  })
+  // Zipfelmütze mit Fellkrempe und weißem Bommel – auf dem Kopf oder in der linken Hand
+  if (hat === 'head') {
+    b.within(new THREE.Matrix4().makeTranslation(0, hy, 0).multiply(new THREE.Matrix4().makeScale(0.82, 0.9, 0.82)), () => {
+      addElfHat(b, 0, -0.04, 0, red, redDark, -0.5, fur)
+    })
+  } else if (hat === 'hand') {
+    b.within(HAT_IN_HAND, () => addElfHat(b, 0, -0.19, 0, red, redDark, -0.5, fur))
+  }
   return b.batch.build('lit')
 }
+
+/**
+ * Die Mütze in der linken Hand: an der Krempe gehalten, umgedreht, der Zipfel baumelt nach
+ * außen unten. Die Krempe (Ursprung von `addElfHat(…, −0,19, …)`) sitzt in der Faust.
+ */
+const HAT_IN_HAND = new THREE.Matrix4()
+  .makeTranslation(-0.54, -0.2, 0.22)
+  .multiply(new THREE.Matrix4().makeRotationZ(2.6))
+  .multiply(new THREE.Matrix4().makeScale(0.55, 0.55, 0.55))
 
 /** Schlitten samt Weihnachtsmann auf der Bank – fliegt in +x-Richtung. */
 export function buildSleighWithSanta(material: THREE.Material): THREE.Group {

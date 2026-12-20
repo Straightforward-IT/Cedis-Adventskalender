@@ -199,6 +199,29 @@ export function parseProgress(value: unknown): ProgressData {
   }
 }
 
+/** Barbershop (Haus 20): Santas zuletzt fertig gemachte Frisur steckt im Spielstand als `done`. */
+const BARBER_DAY = 20
+const finishedCut = (save: unknown): string | null => {
+  if (!save || typeof save !== 'object' || Array.isArray(save)) return null
+  const { v, done } = save as { v?: unknown; done?: unknown }
+  return v === 1 && typeof done === 'string' && done.startsWith('B1') ? done : null
+}
+
+/**
+ * Spielstände zusammenführen (die neuere Seite gewinnt). Nur Santas fertige Frisur geht dabei nie
+ * verloren: Hat der gewinnende Stand keine, bleibt die bisherige – sonst zeigte ein veraltetes
+ * Gerät auf dem Weihnachtsmarkt wieder den alten Santa.
+ */
+function keepFinishedHaircut(stored: Record<number, unknown>, incoming: Record<number, unknown>): Record<number, unknown> {
+  const games = { ...stored, ...incoming }
+  const kept = finishedCut(stored[BARBER_DAY])
+  const next = incoming[BARBER_DAY]
+  if (kept && next && typeof next === 'object' && !Array.isArray(next) && !finishedCut(next)) {
+    games[BARBER_DAY] = { ...(next as Record<string, unknown>), done: kept }
+  }
+  return games
+}
+
 /**
  * Führt zwei Stände zusammen, ohne etwas zu verlieren: Schlüssel und gelöste Häuser werden
  * vereinigt (frühester Lösungszeitpunkt gewinnt), Spielstände der neueren Seite gewinnen.
@@ -212,7 +235,7 @@ export function mergeProgress(stored: ProgressData, incoming: ProgressData): Pro
   return {
     keys: { ...incoming.keys, ...stored.keys },
     completed,
-    games: { ...stored.games, ...incoming.games },
+    games: keepFinishedHaircut(stored.games, incoming.games),
     hintSeen: stored.hintSeen || incoming.hintSeen,
     squirrels: Math.max(stored.squirrels, incoming.squirrels),
     // Der neueste Name gewinnt (auch ein geleerter – so lässt sich ein Name wieder entfernen).

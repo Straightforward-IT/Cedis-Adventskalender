@@ -6,7 +6,8 @@ import { adventCandles } from '../lib/advent.ts'
 import { isDevPreview } from '../lib/devPreview.ts'
 import { eveningMoonPhase } from '../lib/moon.ts'
 import { boardWishes } from '../lib/wishes.ts'
-import { GATE_DAY, SKI_HOUSE_DAY, streetName, TREE_PLACE } from '../lib/places.ts'
+import { BARBER_DAY, GATE_DAY, SKI_HOUSE_DAY, streetName, TREE_PLACE } from '../lib/places.ts'
+import { finishedHaircut } from '../minigames/games/barber/model.ts'
 import { artworkSvg, isComplete, restoreColoring } from '../minigames/games/coloring/artwork.ts'
 import { isBuilt, restoreState as restoreGingerbread } from '../minigames/games/gingerbread/model.ts'
 import { LAMP_COLORS } from '../minigames/games/lights/model.ts'
@@ -161,6 +162,11 @@ function syncScene(scene: StreetScene): () => void {
       scene.setMarketGuests(
         Array.from({ length: TOTAL_DAYS }, (_, index) => index + 1).filter((day) => houseStatus(state, day) === 'completed'),
       )
+      // Barber Klaus: Santa trägt auf dem Markt die zuletzt fertig gemachte Frisur, vor Haus 20
+      // dreht sich eine Barbierstange. Beides ändert sich nur, wenn sich der Code ändert.
+      const barberDone = houseStatus(state, BARBER_DAY) === 'completed'
+      scene.setSantaHaircut(barberDone ? finishedHaircut(state.progress.games[BARBER_DAY]) : null)
+      scene.setBarberPole(barberDone ? BARBER_DAY : null)
     }
     // Das Schild am Sockel der Schneekugel trägt den Namen der beschenkten Person.
     if (state.calendar?.recipientName !== previous?.calendar?.recipientName || !previous) {

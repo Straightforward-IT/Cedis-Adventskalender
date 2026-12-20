@@ -25,6 +25,7 @@ const UNLOCKS: Partial<Record<number, Unlock>> = {
   14: { icon: '🏀', text: 'Tipp den Korb an der Garage an: Eine Kugel fliegt durch, die Scherben bleiben liegen.' },
   15: { icon: '🍪', text: 'Hinter den oberen Fenstern hüpft Santa von Keks zu Keks.' },
   16: { icon: '🦌', text: 'Die fünf gefundenen Rentiere grasen jetzt mit Rudolph auf der Wiese gegenüber – dreh dich zum Baum um.' },
+  20: { icon: '💈', text: 'Vor Haus 20 dreht sich jetzt eine Barbierstange – und auf dem Weihnachtsmarkt trägt Santa deine Frisur.' },
 }
 
 export function unlockFor(day: number): Unlock | null {

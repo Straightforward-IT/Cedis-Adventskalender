@@ -8,6 +8,9 @@ export const HOUSE_COUNT = TOTAL_DAYS - 1
 
 export const SKI_HOUSE_DAY = 8
 
+/** Barber Klaus: Danach trägt Santa auf dem Weihnachtsmarkt die neue Frisur. */
+export const BARBER_DAY = 20
+
 export function isGate(day: number): boolean {
   return day === GATE_DAY
 }

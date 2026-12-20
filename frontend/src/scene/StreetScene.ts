@@ -40,6 +40,8 @@ import type { FrostedWindows } from './frostedWindows.ts'
 import { createPaperSnowflakes } from './paperSnowflakes.ts'
 import { createSnowGlobe } from './snowGlobe.ts'
 import { createStollenWindow } from './stollenWindow.ts'
+import { createBarberPole } from './barberPole.ts'
+import type { BarberPole } from './barberPole.ts'
 import { createMailbox } from './mailbox.ts'
 import type { Mailbox } from './mailbox.ts'
 import type { StollenWindow } from './stollenWindow.ts'
@@ -511,6 +513,8 @@ export class StreetScene {
   private snowGlobe: { globe: StreetSnowGlobe; day: number } | null = null
   private stollenWindow: { stollen: StollenWindow; day: number } | null = null
   private mailbox: { mailbox: Mailbox; day: number; done: boolean } | null = null
+  /** Barbierstange vor dem Haus des Barbershops (nach Haus 20). */
+  private barberPole: { pole: BarberPole; day: number } | null = null
   /** Eigene Wunschzettel im Briefkasten – und wie viele hineinpassen. */
   private mailboxPosts = { posted: 0, limit: 3 }
   /** Aufschrift am Sockel der Schneekugel, z. B. „Annas Weihnachtsstraße“. */
@@ -1791,6 +1795,35 @@ export class StreetScene {
     if (!done && this.inspecting?.id === 'mailbox') this.stopInspecting()
   }
 
+  /**
+   * Barber Klaus: Nach dem Barbershop steht vor Haus `day` eine Barbierstange auf dem Gehweg
+   * (neben der Tür, zur Hausmitte hin). Mit null ist sie weg.
+   */
+  setBarberPole(day: number | null): void {
+    const doorX = day === null ? undefined : this.doors.get(day)
+    const spec = day === null ? undefined : this.layout.plots.find((p) => p.spec.day === day)?.spec
+    if (doorX === undefined || !spec) {
+      if (this.barberPole) this.barberPole.pole.group.visible = false
+      return
+    }
+    if (this.barberPole?.day !== day) {
+      if (this.barberPole) {
+        this.barberPole.pole.group.removeFromParent()
+        this.barberPole.pole.dispose()
+      }
+      const pole = createBarberPole(this.solidMaterial)
+      // Dicht neben der Tür, zur Hausmitte hin und etwas vorn am Gehweg: Die Tännchen links und
+      // rechts der Tür, Schneemann und Laterne stehen weiter außen bzw. weiter hinten.
+      const side = doorX <= 0 ? 1 : -1
+      const limit = spec.width / 2 - 0.35
+      pole.group.position.set(THREE.MathUtils.clamp(doorX + side * 0.57, -limit, limit), 0, 2.45)
+      this.disposables.push(pole)
+      this.stop(day!).group.add(pole.group)
+      this.barberPole = { pole, day: day! }
+    }
+    this.barberPole!.pole.group.visible = true
+  }
+
   /** Wie viele eigene Wunschzettel schon im Briefkasten sind (von höchstens `limit`). */
   setMailboxPosts(posted: number, limit: number): void {
     if (posted === this.mailboxPosts.posted && limit === this.mailboxPosts.limit) return
@@ -2202,6 +2235,12 @@ export class StreetScene {
   /** Die Gesamtzahlen aller Straßen auf der Anzeigetafel am Baum. */
   setBoardStats(stats: BoardStats | null): void {
     this.market.setStats(stats)
+  }
+
+  /** Die zuletzt fertig gemachte Frisur aus dem Barbershop (Code) – Santa trägt sie auf dem Markt. */
+  setSantaHaircut(code: string | null): void {
+    this.market.setSantaHaircut(code)
+    if (this.inspecting?.id === 'market-santa' && !this.inspectables().some((item) => item.id === 'market-santa')) this.stopInspecting()
   }
 
   /** Wer auf dem Weihnachtsmarkt zu Besuch ist, richtet sich nach den gelösten Tagen. */
@@ -3055,6 +3094,7 @@ export class StreetScene {
     this.updateSnowGlobe(dt)
     if (this.santaWindows?.windows.group.visible) this.santaWindows.windows.update(this.time.value)
     if (this.mailbox?.mailbox.group.visible) this.mailbox.mailbox.update(this.time.value)
+    if (this.barberPole?.pole.group.visible) this.barberPole.pole.update(this.time.value)
     // Der Markt bewegt sich nur, wenn man in seiner Nähe ist.
     if (this.camera.position.x > this.layout.gateX - 60) this.market.update(dt, this.camera.position)
 

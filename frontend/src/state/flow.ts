@@ -7,7 +7,7 @@ import {
   formatDay,
   unlockedDaysOn,
 } from '../lib/calendar.ts'
-import { GATE_DAY, isGate, placeName, placeTitle } from '../lib/places.ts'
+import { BARBER_DAY, GATE_DAY, isGate, placeName, placeTitle } from '../lib/places.ts'
 import { isDevPreview } from '../lib/devPreview.ts'
 import { rememberCalendar, takePendingToken } from '../lib/route.ts'
 import { giftedCalendars } from '../setup/myCalendars.ts'
@@ -24,6 +24,7 @@ import {
 import type { Progress } from '../lib/storage.ts'
 import { extractToken, normalizeKey, parseDoorCode, parseToken } from '../lib/token.ts'
 import type { DoorToken } from '../lib/token.ts'
+import { keepFinished } from '../minigames/games/barber/model.ts'
 import { minigameFor } from '../minigames/registry.ts'
 import type { OverviewShot } from '../scene/cameraRig.ts'
 import type { LookDirection, StreetScene } from '../scene/StreetScene.ts'
@@ -691,8 +692,11 @@ export function hitSquirrel(): void {
 
 export function saveGameState(day: number, gameState: unknown): void {
   updateProgress((progress) => {
-    // Ein neuer Spielstand am Tor darf das schon aufgeschlossene Tor nicht wieder zusperren.
-    const next = isGate(day) && gateOpened(progress.games[day]) ? withGateOpen(gameState, true) : gameState
+    // Ein neuer Spielstand am Tor darf das schon aufgeschlossene Tor nicht wieder zusperren –
+    // und ein neuer Haarschnitt (Haus 20) nicht Santas zuletzt fertig gemachte Frisur löschen.
+    const next = isGate(day) && gateOpened(progress.games[day])
+      ? withGateOpen(gameState, true)
+      : day === BARBER_DAY ? keepFinished(progress.games[day], gameState) : gameState
     return { ...progress, games: { ...progress.games, [day]: next } }
   })
 }

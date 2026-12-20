@@ -1,0 +1,369 @@
+/* Barber Klaus: Santa im Friseurstuhl in Haus 20. */
+
+.barber {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  /* Die seitlich scrollende Werkzeugzeile darf den Spielbereich nicht breiter machen als den Bildschirm. */
+  min-width: 0;
+  max-width: 100%;
+  text-align: center;
+}
+
+.barber__view {
+  position: relative;
+  width: 100%;
+  max-width: 760px;
+  aspect-ratio: 4 / 3;
+  /* Auf dem Handy bleibt Platz für Werkzeuge und „Fertig“ darunter. */
+  max-height: min(60vh, calc(100svh - 440px));
+  min-height: 240px;
+  overflow: hidden;
+  border-radius: 20px;
+  background: #3b2a22;
+  box-shadow: 0 10px 26px rgb(10 10 30 / 0.35);
+  cursor: crosshair;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  outline: none;
+}
+
+.barber__view:focus-visible {
+  box-shadow: 0 0 0 4px rgb(242 193 78 / 0.8), 0 10px 26px rgb(10 10 30 / 0.35);
+}
+
+.barber[data-stage='intro'] .barber__view,
+.barber[data-stage='reveal'] .barber__view,
+.barber[data-stage='done'] .barber__view {
+  cursor: default;
+}
+
+@media (max-width: 560px) {
+  .barber__view {
+    aspect-ratio: 1 / 1;
+  }
+}
+
+.barber__canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* Weißes Aufblitzen, wenn Santa in den Spiegel schaut */
+.barber__fade {
+  position: absolute;
+  inset: 0;
+  background: #fff8ee;
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* Pinselkreis unter der Maus (Rasierer, Kamm, Farbe) */
+.barber__ring {
+  position: absolute;
+  top: -18px;
+  left: -18px;
+  width: 36px;
+  height: 36px;
+  border: 2px solid rgb(255 246 230 / 0.9);
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px rgb(40 20 10 / 0.35);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.15s ease;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .barber__view:hover .barber__ring {
+    opacity: 1;
+  }
+}
+
+.barber__meter {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 12px 5px 9px;
+  border-radius: 999px;
+  background: rgb(255 246 230 / 0.92);
+  color: var(--cocoa);
+  font-family: var(--font-display);
+  font-size: 1.05rem;
+  pointer-events: none;
+  transition: background-color 0.3s ease;
+}
+
+.barber__meter[data-full='true'] {
+  background: #ffe7a6;
+}
+
+.barber__goal {
+  color: var(--cocoa-soft);
+  font-size: 0.85rem;
+}
+
+.barber__corner {
+  position: absolute;
+  right: 10px;
+  display: flex;
+  gap: 6px;
+}
+
+.barber__corner--top {
+  top: 10px;
+}
+
+.barber__corner--bottom {
+  bottom: 10px;
+  left: 10px;
+  right: auto;
+}
+
+.barber__corner--right {
+  top: auto;
+  bottom: 10px;
+}
+
+.barber__round {
+  display: grid;
+  place-items: center;
+  min-width: 44px;
+  height: 44px;
+  padding: 0 8px;
+  border-radius: 999px;
+  background: rgb(255 246 230 / 0.92);
+  color: var(--cocoa);
+  font-size: 1.25rem;
+  line-height: 1;
+  box-shadow: 0 2px 6px rgb(40 20 10 / 0.25);
+}
+
+.barber__round--text {
+  gap: 4px;
+  display: flex;
+  align-items: center;
+  font-family: var(--font-display);
+  font-size: 0.95rem;
+  font-weight: 600;
+}
+
+.barber__round[aria-pressed='true'] {
+  background: #ffe7a6;
+  box-shadow: inset 0 0 0 2px var(--gold), 0 2px 6px rgb(40 20 10 / 0.25);
+}
+
+.barber__skip {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  padding: 8px 14px;
+  border-radius: 999px;
+  background: rgb(255 246 230 / 0.92);
+  color: var(--cocoa);
+  font-family: var(--font-display);
+  font-weight: 600;
+}
+
+/* Santas Sprechzeile unter dem Bild (mit kleinem Zipfel nach oben) */
+.barber__status {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 100%;
+  max-width: 760px;
+  min-height: 3.1em;
+  margin: 2px 0 0;
+  padding: 7px 14px;
+  border-radius: 16px;
+  background: rgb(255 250 240 / 0.95);
+  color: var(--cocoa);
+  font-size: 0.92rem;
+  line-height: 1.3;
+  text-align: left;
+  box-shadow: 0 3px 10px rgb(40 20 10 / 0.18);
+}
+
+.barber__status::before {
+  content: '';
+  position: absolute;
+  top: -7px;
+  left: 50%;
+  width: 14px;
+  height: 14px;
+  margin-left: -7px;
+  background: inherit;
+  rotate: 45deg;
+  border-radius: 3px 0 0 0;
+}
+
+.barber__status-text {
+  position: relative;
+  animation: barber-pop 0.25s ease-out;
+}
+
+.barber__status[data-tone='good'] {
+  background: #fff1c4;
+}
+
+.barber__status[data-tone='bad'] {
+  background: #ffe0dc;
+}
+
+@keyframes barber-pop {
+  from {
+    opacity: 0;
+    translate: 0 6px;
+  }
+}
+
+/* Werkzeuge */
+.barber__tools {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 6px;
+  width: 100%;
+  max-width: 560px;
+}
+
+.barber__tool {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  min-height: 52px;
+  padding: 6px 2px 5px;
+  border-radius: 14px;
+  background: rgb(255 246 230 / 0.92);
+  color: var(--cocoa);
+  font-family: var(--font-display);
+  font-size: 0.82rem;
+  font-weight: 600;
+  box-shadow: 0 2px 0 rgb(120 78 40 / 0.25);
+}
+
+.barber__tool svg {
+  width: 24px;
+  height: 24px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.barber__tool[aria-pressed='true'] {
+  background: var(--berry);
+  color: var(--cream);
+  box-shadow: 0 2px 0 var(--berry-dark);
+}
+
+/* Einstellungen und Partien: eine Zeile, die man seitlich wischen kann */
+.barber__options {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+  max-width: 760px;
+  padding: 2px 4px 6px;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  white-space: nowrap;
+}
+
+.barber__chip {
+  flex: none;
+  min-height: 40px;
+  padding: 0 13px;
+  border-radius: 999px;
+  background: rgb(255 246 230 / 0.92);
+  color: var(--cocoa);
+  font-family: var(--font-display);
+  font-size: 0.9rem;
+  font-weight: 600;
+  box-shadow: inset 0 0 0 1.5px rgb(120 78 40 / 0.25);
+}
+
+.barber__chip--icon {
+  min-width: 44px;
+  padding: 0 8px;
+  font-size: 1.2rem;
+}
+
+.barber__chip--zone {
+  background: #f3e3c8;
+}
+
+.barber__chip[aria-pressed='true'] {
+  background: #ffe7a6;
+  box-shadow: inset 0 0 0 2px var(--gold);
+}
+
+.barber__chip:disabled {
+  opacity: 0.5;
+}
+
+.barber__swatch {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 2px rgb(255 255 255 / 0.7), 0 1px 3px rgb(40 20 10 / 0.35);
+}
+
+.barber__swatch[aria-pressed='true'] {
+  box-shadow: 0 0 0 3px var(--gold), inset 0 0 0 2px rgb(255 255 255 / 0.85);
+}
+
+.barber__divider {
+  flex: none;
+  width: 2px;
+  height: 26px;
+  margin: 0 4px;
+  border-radius: 1px;
+  background: rgb(120 78 40 / 0.25);
+}
+
+.barber__zones-label {
+  flex: none;
+  color: var(--cocoa-soft);
+  font-size: 0.85rem;
+  font-weight: 700;
+}
+
+.barber__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+
+.barber__actions .button--quiet {
+  min-height: 44px;
+}
+
+.barber__goal-hint {
+  margin: 0;
+  color: var(--cocoa-soft);
+  font-size: 0.85rem;
+  font-weight: 700;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .barber__status-text {
+    animation: none;
+  }
+
+  .barber__meter,
+  .barber__ring {
+    transition: none;
+  }
+}

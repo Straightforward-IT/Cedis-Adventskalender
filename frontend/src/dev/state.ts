@@ -1,7 +1,8 @@
 import { DEFAULT_CALENDAR_YEAR, TOTAL_DAYS } from '../lib/calendar.ts'
 import { PREVIEW_KEY } from '../lib/devPreview.ts'
-import { TREE_PLACE } from '../lib/places.ts'
+import { BARBER_DAY, TREE_PLACE } from '../lib/places.ts'
 import { emptyProgress } from '../lib/storage.ts'
+import { applyPreset, serializeBarber } from '../minigames/games/barber/model.ts'
 import { polar, RADIUS, stampCut } from '../minigames/games/snowflake/model.ts'
 import type { Cut } from '../minigames/games/snowflake/model.ts'
 import { useStore } from '../state/store.ts'
@@ -46,8 +47,11 @@ const SAMPLE_SNOWFLAKES = {
   draft: null,
 }
 
+/** Eine fertige Frisur aus dem Barbershop (Haus 20) – Santa trägt sie auf dem Markt. */
+const SAMPLE_HAIRCUT = serializeBarber(null, applyPreset('punk'))
+
 /** Spielstände, die nach dem Lösen auf der Straße sichtbar werden. */
-const SOLVED_GAMES: Partial<Record<number, unknown>> = { 4: SAMPLE_COLORING, 19: SAMPLE_SNOWFLAKES }
+const SOLVED_GAMES: Partial<Record<number, unknown>> = { 4: SAMPLE_COLORING, 19: SAMPLE_SNOWFLAKES, [BARBER_DAY]: SAMPLE_HAIRCUT }
 
 /** Die Tage 1 bis `lastDay` gelten als erledigt: Schlüssel, Abschluss und ggf. der gelöste Spielstand. Selfies gibt es keine. */
 function completeThrough(state: AppState, lastDay: number, timestamp: string): void {
@@ -125,6 +129,8 @@ export function createPreviewState(route: PreviewRoute): AppState {
     state.phase = 'inside'
     state.insideDay = day
     if (route.completedBefore || screen === 'reward') state.progress.completed[day] = timestamp
+    // Barbershop als Wiederholung: Santa hat schon eine Frisur – man kann an ihr weiterschneiden.
+    if (route.completedBefore && day === BARBER_DAY) state.progress.games[day] = structuredClone(SAMPLE_HAIRCUT)
   }
   return state
 }

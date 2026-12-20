@@ -1,5 +1,6 @@
 import { createStore, del, entries, set } from 'idb-keyval'
 import { isValidDay } from './calendar.ts'
+import { BARBER_DAY, keepFinished } from '../minigames/games/barber/model.ts'
 
 /** Alles, was sich die App pro Kalender merkt – lokal als Zwischenspeicher und auf dem Server. */
 export interface Progress {
@@ -113,6 +114,16 @@ export function loadProgress(storage: Storage | null = defaultStorage()): Progre
 }
 
 /**
+ * Spielstände zusammenführen (`local` gewinnt) – nur Santas fertige Frisur aus dem Barbershop
+ * (Haus 20) geht dabei nie verloren: Hat der gewinnende Stand keine, bleibt die andere.
+ */
+function keepFinishedHaircut(remote: Progress['games'], local: Progress['games']): Progress['games'] {
+  const games = { ...remote, ...local }
+  if (BARBER_DAY in local && BARBER_DAY in remote) games[BARBER_DAY] = keepFinished(remote[BARBER_DAY], local[BARBER_DAY])
+  return games
+}
+
+/**
  * Führt zwei Stände zusammen, ohne etwas zu verlieren (wie im Backend): Schlüssel und gelöste
  * Häuser werden vereinigt, der früheste Lösungszeitpunkt gewinnt, Spielstände von `local`.
  */
@@ -125,7 +136,7 @@ export function mergeProgress(remote: Progress, local: Progress): Progress {
   return {
     keys: { ...local.keys, ...remote.keys },
     completed,
-    games: { ...remote.games, ...local.games },
+    games: keepFinishedHaircut(remote.games, local.games),
     hintSeen: remote.hintSeen || local.hintSeen,
     squirrels: Math.max(remote.squirrels, local.squirrels),
     // Was hier gerade benannt wurde, gewinnt.

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { emptyProgress, loadProgress, mergeProgress, saveProgress, selectCalendarStorage } from './storage.ts'
 import type { Progress } from './storage.ts'
+import { applyPreset, serializeBarber } from '../minigames/games/barber/model.ts'
 
 /** Minimaler Ersatz für localStorage. */
 function fakeStorage(initial: Record<string, string> = {}): Storage {
@@ -86,6 +87,16 @@ describe('mergeProgress', () => {
     const remote = { ...emptyProgress(), names: { 'market-cat-box': 'Oskar', 'balcony-cat': 'Minka' } }
     const local = { ...emptyProgress(), names: { 'market-cat-box': 'Socke', 'balcony-cat': '' } }
     expect(mergeProgress(remote, local).names).toEqual({ 'market-cat-box': 'Socke', 'balcony-cat': '' })
+  })
+
+  it('behält Santas fertige Frisur (Haus 20), auch wenn dieses Gerät nur einen angefangenen Schnitt hat', () => {
+    const finished = serializeBarber(null, applyPreset('glatze'))
+    const started = serializeBarber(applyPreset('punk'), null)
+    const remote = { ...emptyProgress(), games: { 20: finished } }
+    const local = { ...emptyProgress(), games: { 20: started } }
+    expect(mergeProgress(remote, local).games[20]).toEqual({ ...started, done: finished.done })
+    const newer = serializeBarber(null, applyPreset('wikinger'))
+    expect(mergeProgress(remote, { ...emptyProgress(), games: { 20: newer } }).games[20]).toEqual(newer)
   })
 })
 

@@ -297,6 +297,19 @@ describe('Fortschritt', () => {
     const incoming = { ...emptyProgress(), completed: { 4: '2026-12-05T09:00:00Z' } }
     expect(mergeProgress(stored, incoming).completed[4]).toBe('2026-12-04T09:00:00Z')
   })
+
+  it('Santas fertige Frisur (Haus 20) geht beim Zusammenführen nie verloren', () => {
+    const done = 'B1' + 'Y'.repeat(10)
+    const stored = { ...emptyProgress(), games: { 20: { v: 1, cut: null, done } } }
+    // Ein veraltetes Gerät schickt einen angefangenen Schnitt ohne fertige Frisur.
+    const stale = { ...emptyProgress(), games: { 20: { v: 1, cut: 'B1abc', done: null }, 3: { x: 1 } } }
+    expect(mergeProgress(stored, stale).games).toEqual({ 20: { v: 1, cut: 'B1abc', done }, 3: { x: 1 } })
+    // Eine neue fertige Frisur ersetzt die alte.
+    const newer = { ...emptyProgress(), games: { 20: { v: 1, cut: null, done: 'B1neu' } } }
+    expect(mergeProgress(stored, newer).games[20]).toEqual({ v: 1, cut: null, done: 'B1neu' })
+    // Ohne gespeicherte Frisur bleibt alles, wie es kommt.
+    expect(mergeProgress(emptyProgress(), stale).games[20]).toEqual({ v: 1, cut: 'B1abc', done: null })
+  })
 })
 
 describe('Wunschzettel', () => {
