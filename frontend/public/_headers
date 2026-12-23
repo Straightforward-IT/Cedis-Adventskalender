@@ -4,5 +4,8 @@
   Referrer-Policy: strict-origin-when-cross-origin
   Permissions-Policy: camera=(self), microphone=(self), geolocation=(self)
 
-/assets/*
-  Cache-Control: public, max-age=31536000, immutable
+# Absichtlich kein „immutable“ für /static/*: Während Cloudflare eine neue Version verteilt, kommt für
+# neue Dateinamen kurz index.html zurück. Mit langer Haltbarkeit bliebe die Seite bei diesen Besuchern
+# dauerhaft leer. So fragt der Browser jedes Mal kurz nach (304, wenn nichts neu ist).
+/static/*
+  Cache-Control: public, max-age=0, must-revalidate

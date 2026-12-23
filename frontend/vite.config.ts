@@ -25,6 +25,9 @@ export default defineConfig({
     allowedHosts: ['.trycloudflare.com'],
   },
   build: {
+    // Nicht „assets“: Unter den alten Adressen haben manche Browser fälschlich index.html gespeichert
+    // (siehe public/_headers) – neue Adressen holen sie da wieder heraus.
+    assetsDir: 'static',
     // three.js steckt im Chunk der 3D-Szene, der neben der Oberfläche nachgeladen wird.
     chunkSizeWarningLimit: 700,
   },
