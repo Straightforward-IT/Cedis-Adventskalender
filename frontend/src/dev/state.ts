@@ -51,7 +51,7 @@ const SAMPLE_SNOWFLAKES = {
 const SAMPLE_HAIRCUT = serializeBarber(null, applyPreset('punk'))
 
 /** Spielstände, die nach dem Lösen auf der Straße sichtbar werden. */
-const SOLVED_GAMES: Partial<Record<number, unknown>> = { 4: SAMPLE_COLORING, 19: SAMPLE_SNOWFLAKES, [BARBER_DAY]: SAMPLE_HAIRCUT }
+const SOLVED_GAMES: Partial<Record<number, unknown>> = { 4: SAMPLE_COLORING, 19: SAMPLE_SNOWFLAKES, 21: { v: 1, best: 187_650 }, [BARBER_DAY]: SAMPLE_HAIRCUT }
 
 /** Die Tage 1 bis `lastDay` gelten als erledigt: Schlüssel, Abschluss und ggf. der gelöste Spielstand. Selfies gibt es keine. */
 function completeThrough(state: AppState, lastDay: number, timestamp: string): void {

@@ -44,6 +44,8 @@ import { createBarberPole } from './barberPole.ts'
 import type { BarberPole } from './barberPole.ts'
 import { createPinballMachine } from './pinballMachine.ts'
 import type { PinballMachine } from './pinballMachine.ts'
+import { createOpeningBanner } from './openingBanner.ts'
+import type { OpeningBanner } from './openingBanner.ts'
 import { createMailbox } from './mailbox.ts'
 import type { Mailbox } from './mailbox.ts'
 import type { StollenWindow } from './stollenWindow.ts'
@@ -519,6 +521,8 @@ export class StreetScene {
   private barberPole: { pole: BarberPole; day: number } | null = null
   /** Flipperautomat vor dem Haus des Frostflippers (nach Haus 21) und der Rekord darauf. */
   private pinball: { machine: PinballMachine; day: number; best: number } | null = null
+  /** „Neueröffnung!“ über der Tür eines Hauses, in das eben erst ein Spiel eingezogen ist. */
+  private opening: { banner: OpeningBanner; day: number } | null = null
   /** Eigene Wunschzettel im Briefkasten – und wie viele hineinpassen. */
   private mailboxPosts = { posted: 0, limit: 3 }
   /** Aufschrift am Sockel der Schneekugel, z. B. „Annas Weihnachtsstraße“. */
@@ -1826,6 +1830,30 @@ export class StreetScene {
       this.barberPole = { pole, day: day! }
     }
     this.barberPole!.pole.group.visible = true
+  }
+
+  /**
+   * „Neueröffnung!“: Banner quer über der Fassade von Haus `day`, zwischen Erdgeschoss und erstem
+   * Stock – über der Hausnummer, unter den Fensterbänken. Mit null ist es abgehängt.
+   */
+  setOpeningBanner(day: number | null): void {
+    const spec = day === null ? undefined : this.layout.plots.find((p) => p.spec.day === day)?.spec
+    if (!spec) {
+      if (this.opening) this.opening.banner.group.visible = false
+      return
+    }
+    if (this.opening?.day !== day) {
+      if (this.opening) {
+        this.opening.banner.group.removeFromParent()
+        this.opening.banner.dispose()
+      }
+      const banner = createOpeningBanner(spec.width - 0.55, this.time, this.solidMaterial)
+      banner.group.position.set(0, GROUND_FLOOR + 0.12, 0)
+      this.disposables.push(banner)
+      this.stop(day!).group.add(banner.group)
+      this.opening = { banner, day: day! }
+    }
+    this.opening!.banner.group.visible = true
   }
 
   /**
@@ -3137,6 +3165,7 @@ export class StreetScene {
     if (this.mailbox?.mailbox.group.visible) this.mailbox.mailbox.update(this.time.value)
     if (this.barberPole?.pole.group.visible) this.barberPole.pole.update(this.time.value)
     if (this.pinball?.machine.group.visible) this.pinball.machine.update(this.time.value)
+    if (this.opening?.banner.group.visible) this.opening.banner.update(this.time.value)
     // Der Markt bewegt sich nur, wenn man in seiner Nähe ist.
     if (this.camera.position.x > this.layout.gateX - 60) this.market.update(dt, this.camera.position)
 

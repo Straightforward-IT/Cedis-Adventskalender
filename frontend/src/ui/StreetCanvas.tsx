@@ -170,10 +170,12 @@ function syncScene(scene: StreetScene): () => void {
       const barberDone = houseStatus(state, BARBER_DAY) === 'completed'
       scene.setSantaHaircut(barberDone ? finishedHaircut(state.progress.games[BARBER_DAY]) : null)
       scene.setBarberPole(barberDone ? BARBER_DAY : null)
-      scene.setPinballMachine(
-        houseStatus(state, PINBALL_DAY) === 'completed' ? PINBALL_DAY : null,
-        bestScore(state.progress.games[PINBALL_DAY]),
-      )
+      // Der Frostflipper zog erst nach dem 21. ein: Wer Haus 21 vorher besucht hat, fand nur den
+      // Platzhalter, und das Haus gilt als gelöst. Deshalb zählt hier, ob schon geflippert wurde.
+      const pinballBest = bestScore(state.progress.games[PINBALL_DAY])
+      const pinballStatus = houseStatus(state, PINBALL_DAY)
+      scene.setOpeningBanner(pinballStatus !== 'locked' && pinballBest === 0 ? PINBALL_DAY : null)
+      scene.setPinballMachine(pinballStatus === 'completed' && pinballBest > 0 ? PINBALL_DAY : null, pinballBest)
     }
     // Das Schild am Sockel der Schneekugel trägt den Namen der beschenkten Person.
     if (state.calendar?.recipientName !== previous?.calendar?.recipientName || !previous) {
