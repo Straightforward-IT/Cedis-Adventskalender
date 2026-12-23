@@ -31,6 +31,8 @@ export interface ProgressData {
   squirrels: number
   /** Namen, die der Besucher Tieren gegeben hat (Tier → Name; leer = Name wieder entfernt). */
   names: Record<string, string>
+  /** Münzen und Einkäufe auf dem Weihnachtsmarkt. */
+  shop: ShopData
 }
 
 export const CALENDAR_ID_LENGTH = 12
@@ -155,7 +157,7 @@ export function parsePatch(body: unknown): CalendarPatch {
 // --- Fortschritt ----------------------------------------------------------------------
 
 export function emptyProgress(): ProgressData {
-  return { keys: {}, completed: {}, games: {}, hintSeen: false, squirrels: 0, names: {} }
+  return { keys: {}, completed: {}, games: {}, hintSeen: false, squirrels: 0, names: {}, shop: emptyShop() }
 }
 
 /** Höchstens so viele Tiernamen, so lang ein Name und so geformt die Kennung eines Tiers. */
@@ -170,6 +172,49 @@ function animalNames(value: unknown): Record<string, string> {
     if (ANIMAL_ID.test(id) && typeof name === 'string') result[id] = name.trim().slice(0, MAX_ANIMAL_NAME)
   }
   return result
+}
+
+/**
+ * Einkäufe auf dem Weihnachtsmarkt. Alles darin wächst nur – so geht beim Zusammenführen zweier
+ * Geräte kein Kauf verloren. Preise und Regeln stehen im Frontend (`lib/shop.ts`).
+ */
+export interface ShopData {
+  exchanged: number
+  spent: number
+  owned: string[]
+  baubles: number[]
+}
+const TROPHIES = ['round', 'heart', 'nutcrackers', 'stars']
+const MAX_BAUBLES = 12
+const BAUBLE_COLORS = 6
+
+export const emptyShop = (): ShopData => ({ exchanged: 0, spent: 0, owned: [], baubles: [] })
+
+const counter = (value: unknown): number =>
+  Number.isInteger(value) && (value as number) > 0 ? Math.min(value as number, 1_000_000) : 0
+
+export function parseShop(value: unknown): ShopData {
+  if (value === null || typeof value !== 'object') return emptyShop()
+  const data = value as Record<string, unknown>
+  const owned: unknown[] = Array.isArray(data.owned) ? data.owned : []
+  const baubles: unknown[] = Array.isArray(data.baubles) ? data.baubles : []
+  return {
+    exchanged: counter(data.exchanged),
+    spent: counter(data.spent),
+    owned: TROPHIES.filter((trophy) => owned.includes(trophy)),
+    baubles: baubles
+      .filter((color): color is number => Number.isInteger(color) && (color as number) >= 0 && (color as number) < BAUBLE_COLORS)
+      .slice(0, MAX_BAUBLES),
+  }
+}
+
+function mergeShop(stored: ShopData, incoming: ShopData): ShopData {
+  return {
+    exchanged: Math.max(stored.exchanged, incoming.exchanged),
+    spent: Math.max(stored.spent, incoming.spent),
+    owned: TROPHIES.filter((trophy) => stored.owned.includes(trophy) || incoming.owned.includes(trophy)),
+    baubles: incoming.baubles.length >= stored.baubles.length ? incoming.baubles : stored.baubles,
+  }
 }
 
 function days<T>(value: unknown, accept: (entry: unknown) => entry is T): Record<number, T> {
@@ -196,6 +241,7 @@ export function parseProgress(value: unknown): ProgressData {
     hintSeen: data.hintSeen === true,
     squirrels: Number.isInteger(squirrels) && squirrels > 0 ? Math.min(squirrels, 1_000_000) : 0,
     names: animalNames(data.names),
+    shop: parseShop(data.shop),
   }
 }
 
@@ -240,6 +286,7 @@ export function mergeProgress(stored: ProgressData, incoming: ProgressData): Pro
     squirrels: Math.max(stored.squirrels, incoming.squirrels),
     // Der neueste Name gewinnt (auch ein geleerter – so lässt sich ein Name wieder entfernen).
     names: { ...stored.names, ...incoming.names },
+    shop: mergeShop(stored.shop, incoming.shop),
   }
 }
 

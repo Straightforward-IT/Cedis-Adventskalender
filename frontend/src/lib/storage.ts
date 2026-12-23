@@ -1,5 +1,7 @@
 import { createStore, del, entries, set } from 'idb-keyval'
 import { isValidDay } from './calendar.ts'
+import { emptyShop, mergeShop, parseShop } from './shop.ts'
+import type { Shop } from './shop.ts'
 import { BARBER_DAY, keepFinished } from '../minigames/games/barber/model.ts'
 
 /** Alles, was sich die App pro Kalender merkt – lokal als Zwischenspeicher und auf dem Server. */
@@ -15,6 +17,8 @@ export interface Progress {
   squirrels: number
   /** Namen, die der Besucher Tieren gegeben hat (Tier → Name; leer = Name wieder entfernt). */
   names: Record<string, string>
+  /** Münzen und Einkäufe auf dem Weihnachtsmarkt. */
+  shop: Shop
 }
 
 /** So lang darf ein Tiername sein. */
@@ -66,7 +70,7 @@ export function hasLegacyProgress(storage: Storage | null = defaultStorage()): b
 }
 
 export function emptyProgress(): Progress {
-  return { keys: {}, completed: {}, games: {}, hintSeen: false, squirrels: 0, names: {} }
+  return { keys: {}, completed: {}, games: {}, hintSeen: false, squirrels: 0, names: {}, shop: emptyShop() }
 }
 
 function defaultStorage(): Storage | null {
@@ -101,6 +105,7 @@ export function parseProgress(parsed: unknown): Progress {
     hintSeen: data.hintSeen === true,
     squirrels: Number.isInteger(data.squirrels) && (data.squirrels as number) > 0 ? (data.squirrels as number) : 0,
     names: readNames(data.names),
+    shop: parseShop(data.shop),
   }
 }
 
@@ -141,6 +146,7 @@ export function mergeProgress(remote: Progress, local: Progress): Progress {
     squirrels: Math.max(remote.squirrels, local.squirrels),
     // Was hier gerade benannt wurde, gewinnt.
     names: { ...remote.names, ...local.names },
+    shop: mergeShop(remote.shop, local.shop),
   }
 }
 

@@ -23,6 +23,8 @@ import { buildBalconyCat } from './cat.ts'
 import type { CakeConveyor } from './cakeConveyor.ts'
 import { buildEaselFrame, createPicture, loadSvgTexture } from './easel.ts'
 import { buildPeekingElf } from './elf.ts'
+import { PEEKING_ELF_GEAR, createElfGear } from './elfGear.ts'
+import type { ElfGear } from './elfGear.ts'
 import { createChimneyFlames, createFireplaceWindow } from './fireplace.ts'
 import type { ChimneyFlames, Fireplace } from './fireplace.ts'
 import { buildGingerbreadHouse, GINGER_SCALE } from './gingerbreadHouse.ts'
@@ -50,6 +52,7 @@ import { createMailbox } from './mailbox.ts'
 import type { Mailbox } from './mailbox.ts'
 import type { StollenWindow } from './stollenWindow.ts'
 import type { StreetSnowGlobe } from './snowGlobe.ts'
+import type { Shop, ShopItem } from '../lib/shop.ts'
 import { listenShake, requestMotion } from '../lib/shake.ts'
 import type { PaperSnowflakes } from './paperSnowflakes.ts'
 import type { SantaWindows } from './santaWindows.ts'
@@ -65,7 +68,7 @@ import { GATE_FOCUS, GATE_HEIGHT, GATE_WIDTH, buildGate } from './gate.ts'
 import { buildHouse } from './houseBuilder.ts'
 import { createMarket } from './market.ts'
 import { NameTags } from './nameTags.ts'
-import type { InspectAction } from './market.ts'
+import type { InspectAction, InspectButton } from './market.ts'
 import type { Market } from './market.ts'
 import type { BoardStats } from './textures.ts'
 import { MARKET_LOOP, MARKET_WALK_RADIUS, adjacentShopWalk, marketAngle, nearestShopWalk, stationLabel } from './marketLayout.ts'
@@ -129,11 +132,15 @@ export interface StreetSceneOptions {
   /** Die Kamera zoomt auf ein Objekt (mit dessen Namen) – oder wieder zurück (null). */
   /** Was gerade herangeholt ist (null: nichts) – samt den Knöpfen, die es anbietet. */
   /** `nameKey`: Unter diesem Schlüssel speichert man einen eigenen Namen für das Tier (null: nicht benennbar). */
-  onInspectChange?(inspect: { label: string; nameKey: string | null; actions: { id: string; label: string }[] } | null): void
+  onInspectChange?(inspect: { label: string; speech: boolean; nameKey: string | null; actions: InspectButton[] } | null): void
   /** Auf dem Weihnachtsmarkt: vor welcher Bude man gerade steht (null: am Baum oder dazwischen). */
   onMarketSpotChange?(label: string | null): void
   /** Auf dem Markt: Schaut die Kamera gerade zum Baum (true) oder hinaus zu den Buden? */
   onMarketViewChange?(towardTree: boolean): void
+  /** Auf dem Markt etwas kaufen – liefert, ob die Münzen gereicht haben. */
+  onBuy?(item: ShopItem, color: number): boolean
+  /** An der Wechselstube: alle getroffenen Eichhörnchen eintauschen. */
+  onExchange?(): void
   /** Am Briefkasten: „Wunschzettel schreiben“ gedrückt. */
   onWriteWish?(): void
   /** Am Wunschbrett: „Alle Wunschzettel lesen“ gedrückt. */
@@ -165,6 +172,8 @@ const SNOW_SETTLE = 30
 interface Inspectable {
   id: string
   label: string
+  /** `label` ist gesprochen: erscheint als Sprechblase. */
+  speech?: boolean
   object: THREE.Object3D
   /** Liegt es hinter einem Haus? Dann zählt der Tipp nur, wenn kein Haus davor ist. */
   hidden?: boolean
@@ -464,6 +473,8 @@ export class StreetScene {
   private aerialTime = 0
   /** Heranzoomen an ein Easter Egg: 0 = normale Straßenansicht, 1 = ganz nah dran. */
   private readonly inspectBlend = new Animated(0)
+  private shop: Shop | null = null
+  private elfGear: ElfGear | null = null
   /** Das Objekt, auf das (noch) gezoomt wird – bleibt beim Zurückfliegen bis zum Ende stehen. */
   private inspecting: Inspectable | null = null
   /** true, solange man herangezoomt ist; beim Zurückfliegen schon false. */
@@ -610,6 +621,11 @@ export class StreetScene {
       numbers: this.atlas,
       onTreeTap: () => this.celebrateTree(),
       onReadWishes: () => this.options.onReadWishes?.(),
+      onBuy: (item, color) => this.options.onBuy?.(item, color) ?? false,
+      onExchange: () => this.options.onExchange?.(),
+      onInspectChange: () => this.announceInspect(),
+      aspect: () => this.camera.aspect,
+      doorStarSpots: () => this.doorStarSpots(),
     })
     this.marker = this.createMarker()
     const doorLight = this.createDoorLight()
@@ -1553,6 +1569,7 @@ export class StreetScene {
     // Ganz hinter dem Haus: Nur der Kopf lugt an der hinteren rechten Ecke vorbei.
     mesh.position.set(cornerX, 0, -plot.spec.depth - 0.4)
     this.elf = { mesh, cornerX, day: day! }
+    this.dressPeekingElf()
     if (!this.statesApplied) this.elfShow.set(1)
     else {
       this.elfShow.set(0)
@@ -2085,6 +2102,11 @@ export class StreetScene {
     this.skyLight.color.set('#b9c6ff').lerp(FLASH_COLOR, flash * 0.8)
     this.moonlight.intensity = 1.5 * (1 + 1.6 * flash)
     this.moonlight.color.set('#dfe5ff').lerp(FLASH_COLOR, flash)
+    // Feuerwerk: Jede Rakete taucht Schnee und Dächer kurz in ihre Farbe.
+    const { strength, color } = this.market.flash
+    if (strength <= 0) return
+    this.skyLight.intensity *= 1 + 0.75 * strength
+    this.skyLight.color.lerp(color, Math.min(0.6, strength * 0.55))
   }
 
   private updateLightsReveal(dt: number): void {
@@ -2299,6 +2321,31 @@ export class StreetScene {
   setSantaHaircut(code: string | null): void {
     this.market.setSantaHaircut(code)
     if (this.inspecting?.id === 'market-santa' && !this.inspectables().some((item) => item.id === 'market-santa')) this.stopInspecting()
+  }
+
+  /** Münzen und Einkäufe auf dem Markt: Trophäen schmücken Markt, Tor und Straße. */
+  setShop(shop: Shop, squirrels: number): void {
+    this.market.setShop(shop, squirrels)
+    this.shop = shop
+    this.dressPeekingElf()
+  }
+
+  /** Auch der Wichtel an der Ecke von Haus 9 bekommt rote Nase und Lebkuchenherz. */
+  private dressPeekingElf(): void {
+    if (!this.elf || !this.shop) return
+    if (!this.elfGear) {
+      this.elfGear = createElfGear(this.solidMaterial, null, PEEKING_ELF_GEAR)
+      this.elf.mesh.add(this.elfGear.body, this.elfGear.head)
+    }
+    this.elfGear.set(this.shop.owned.includes('round'), this.shop.owned.includes('heart'))
+  }
+
+  /** Aufhängung der Herrnhuter Sterne: über jeder Haustür, an der Fassade. */
+  private doorStarSpots(): THREE.Vector3[] {
+    return [...this.doors].map(([day, doorX]) => {
+      const { x, z } = this.stop(day).group.position
+      return new THREE.Vector3(x + doorX, GROUND_FLOOR + 0.72, z + 0.06)
+    })
   }
 
   /** Wer auf dem Weihnachtsmarkt zu Besuch ist, richtet sich nach den gelösten Tagen. */
@@ -2680,7 +2727,7 @@ export class StreetScene {
     const item = this.inspectOpen ? this.inspecting : null
     this.options.onInspectChange?.(
       item
-        ? { label: item.label, nameKey: item.nameable ? item.id : null, actions: (item.actions?.() ?? []).map(({ id, label }) => ({ id, label })) }
+        ? { label: item.label, speech: item.speech ?? false, nameKey: item.nameable ? item.id : null, actions: (item.actions?.() ?? []).map(({ id, label, price, swatch }) => ({ id, label, price, swatch })) }
         : null,
     )
   }
@@ -3167,7 +3214,7 @@ export class StreetScene {
     if (this.pinball?.machine.group.visible) this.pinball.machine.update(this.time.value)
     if (this.opening?.banner.group.visible) this.opening.banner.update(this.time.value)
     // Der Markt bewegt sich nur, wenn man in seiner Nähe ist.
-    if (this.camera.position.x > this.layout.gateX - 60) this.market.update(dt, this.camera.position)
+    if (this.market.filming || this.camera.position.x > this.layout.gateX - 60) this.market.update(dt, this.camera.position)
 
     const pixelsPerUnit =
       (this.height * this.pixelRatio) /
@@ -3293,6 +3340,9 @@ export class StreetScene {
         const gapX = this.inspectView.position.x
         const lantern = this.lanternXs.some((x) => Math.abs(x - gapX) < 0.9)
         approachThroughGap(this.pose, this.inspectView, blend, lantern)
+      } else if (this.market.filming) {
+        // Eine Kamerafahrt kann weit weg führen – hin und zurück wird gedreht statt geschwenkt.
+        blendPoses(this.pose, this.inspectView, blend, this.pose)
       } else {
         this.pose.position.lerp(this.inspectView.position, blend)
         this.pose.target.lerp(this.inspectView.target, blend)

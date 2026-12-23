@@ -52,6 +52,8 @@ export const MARKET_STATIONS: readonly MarketStation[] = [
   { angle: degrees(225), label: 'Sterne & Kugeln' },
   { angle: degrees(270), label: 'Erinnerungswand' },
   { angle: degrees(315), label: 'Erzgebirge-Bude' },
+  // Gleich hinter dem Tor: Hier werden getroffene Eichhörnchen zu Münzen.
+  { angle: degrees(334), label: 'Wechselstube' },
 ]
 
 /** Winkel auf dem Rundgang nach `walk` Metern. */

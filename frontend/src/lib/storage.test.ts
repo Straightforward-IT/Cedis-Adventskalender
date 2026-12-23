@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { emptyShop } from './shop.ts'
 import { emptyProgress, loadProgress, mergeProgress, saveProgress, selectCalendarStorage } from './storage.ts'
 import type { Progress } from './storage.ts'
 import { applyPreset, serializeBarber } from '../minigames/games/barber/model.ts'
@@ -30,6 +31,7 @@ describe('Fortschritt speichern', () => {
       hintSeen: true,
       squirrels: 5,
       names: { 'market-cat-box': 'Oskar' },
+      shop: { exchanged: 4, spent: 1, owned: ['heart'], baubles: [2, 0] },
     }
     saveProgress(progress, storage)
     expect(loadProgress(storage)).toEqual(progress)
@@ -57,6 +59,7 @@ describe('Fortschritt speichern', () => {
       hintSeen: false,
       squirrels: 0,
       names: { 'balcony-cat': 'Minka' },
+      shop: emptyShop(),
     })
   })
 
@@ -80,6 +83,7 @@ describe('mergeProgress', () => {
       hintSeen: true,
       squirrels: 4,
       names: {},
+      shop: emptyShop(),
     })
   })
 

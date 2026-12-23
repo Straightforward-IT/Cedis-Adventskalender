@@ -115,8 +115,8 @@ const WHITE = '#fff8ee'
 const DARK = '#2e1c14'
 
 /** Höhe des Halses (Drehpunkt des Kopfes) und Abstand der Kopfmitte darüber. */
-const NECK = 0.9
-const HEAD_ABOVE_NECK = 0.2
+export const NECK = 0.9
+export const HEAD_ABOVE_NECK = 0.2
 /** Schulter des rechten Arms (Drehpunkt beim Winken). */
 const SHOULDER = new THREE.Vector3(0.18, 0.83, 0)
 
@@ -307,6 +307,8 @@ function elfParts(look: number): ElfParts {
 export interface ElfRig {
   /** Ursprung am Boden zwischen den Füßen, schaut nach +z. */
   root: THREE.Group
+  /** Der Kopf (Ursprung am Hals) – z. B. für eine rote Nase. */
+  head: THREE.Group
   /** Winkt mit dem rechten Arm (z. B. wenn man vor seiner Bude steht). */
   waving: boolean
   /** Atmen, Blinzeln, Umschauen – und zum Betrachter schauen, wenn er nah genug ist. */
@@ -348,6 +350,7 @@ export function createElf(look: number, material: THREE.Material, seed = look): 
 
   const rig: ElfRig = {
     root,
+    head,
     waving: false,
     update(time, viewer) {
       const dt = last < 0 ? 1 / 60 : Math.min(0.1, Math.max(0, time - last))

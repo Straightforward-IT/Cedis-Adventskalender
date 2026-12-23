@@ -14,7 +14,7 @@ import { LAMP_COLORS } from '../minigames/games/lights/model.ts'
 import { bestScore } from '../minigames/games/pinball/model.ts'
 import { restoreState as restoreSnowflakes, windowSvg } from '../minigames/games/snowflake/model.ts'
 import type { StreetScene } from '../scene/StreetScene.ts'
-import { arrived, attachScene, closeHouse, dismissHint, hitSquirrel, loadWishes, openWishBoard, openWishWriter, selectHouse } from '../state/flow.ts'
+import { arrived, attachScene, closeHouse, dismissHint, exchangeSquirrels, hitSquirrel, purchase, loadWishes, openWishBoard, openWishWriter, selectHouse } from '../state/flow.ts'
 import { highlightedDay, houseStatus, isGateOpen, useStore } from '../state/store.ts'
 import type { AppState } from '../state/store.ts'
 
@@ -82,6 +82,9 @@ function solvedJustNow(state: AppState, previous: AppState | null, day: number):
 function syncScene(scene: StreetScene): () => void {
   const apply = (state: AppState, previous: AppState | null) => {
     if (state.progress.names !== previous?.progress.names) scene.setAnimalNames(state.progress.names)
+    if (state.progress.shop !== previous?.progress.shop || state.progress.squirrels !== previous?.progress.squirrels) {
+      scene.setShop(state.progress.shop, state.progress.squirrels)
+    }
     if (
       state.unlockedDays !== previous?.unlockedDays ||
       state.progress !== previous?.progress ||
@@ -259,6 +262,7 @@ export function StreetCanvas() {
           onInspectChange: (inspect) =>
             useStore.setState({
               inspecting: inspect?.label ?? null,
+              inspectSpeech: inspect?.speech ?? false,
               inspectNameKey: inspect?.nameKey ?? null,
               inspectActions: inspect?.actions ?? [],
             }),
@@ -267,6 +271,8 @@ export function StreetCanvas() {
             useStore.setState((state) => ({ marketSpot, marketStrolled: state.marketStrolled || marketSpot !== null })),
           onWriteWish: openWishWriter,
           onReadWishes: openWishBoard,
+          onBuy: purchase,
+          onExchange: exchangeSquirrels,
         })
 
         // Start vor dem Haus von heute – oder vor dem, dessen QR-Code gerade gescannt wurde.

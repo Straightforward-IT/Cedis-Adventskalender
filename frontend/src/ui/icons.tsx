@@ -58,6 +58,18 @@ export const IconGate = () => (
   </Icon>
 )
 
+/** Goldmünze mit Eichel – die Währung auf dem Weihnachtsmarkt. */
+export const IconCoin = () => (
+  <svg className="icon-coin" viewBox="0 0 24 24" aria-hidden="true">
+    <circle cx="12" cy="12" r="10.4" fill="#c8851d" />
+    <circle cx="12" cy="11.4" r="9.8" fill="#f6c445" />
+    <circle cx="12" cy="11.4" r="7.6" fill="none" stroke="#d99a26" strokeWidth="1.2" />
+    <path d="M8.4 11.6c0 3.2 1.9 4.9 3.6 5.6 1.7-.7 3.6-2.4 3.6-5.6Z" fill="#a8691c" />
+    <path d="M7.5 11.5a4.5 3.7 0 0 1 9 0Z" fill="#7a4513" />
+    <path d="M12 7.9V6.3" stroke="#7a4513" strokeWidth="1.5" strokeLinecap="round" />
+  </svg>
+)
+
 export const IconTree = () => (
   <Icon>
     <path d="M12 2.5 7.5 9h2.2L6 14.5h3L5.5 19h13L15 14.5h3L14.3 9h2.2L12 2.5ZM12 19v2.5" />

@@ -1,6 +1,6 @@
 import { MongoClient } from 'mongodb'
 import type { Collection } from 'mongodb'
-import { emptyProgress, mergeProgress } from './calendars.ts'
+import { emptyProgress, mergeProgress, parseShop } from './calendars.ts'
 import type { CalendarPatch, CalendarRecord, ProgressData } from './calendars.ts'
 import type { WishRecord, WishStatus } from './wishes.ts'
 
@@ -147,6 +147,8 @@ function toProgress(doc: ProgressDoc): ProgressData {
     hintSeen: doc.hintSeen === true,
     squirrels: doc.squirrels ?? 0,
     names: doc.names ?? {},
+    // Stände von vor den Münzen haben noch keine Einkäufe.
+    shop: parseShop(doc.shop),
   }
 }
 

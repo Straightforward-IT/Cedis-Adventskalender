@@ -2,6 +2,7 @@ import * as THREE from 'three'
 import { createRandom, hashSeed } from '../lib/rng.ts'
 import { Builder } from './batch.ts'
 import { createElf } from './elf.ts'
+import type { ElfRig } from './elf.ts'
 import { createGlowMaterial } from './materials.ts'
 import type { TimeUniform } from './materials.ts'
 import { BULB_COLORS, PINE, SNOW, WOOD, WOOD_DARK, col } from './palette.ts'
@@ -164,6 +165,8 @@ function addEquipment({ solid, glow }: Builders): void {
 
 export interface GluehweinStandMeshes {
   group: THREE.Group
+  /** Der Barkeeper (falls vorhanden) – z. B. um ihm etwas umzuhängen. */
+  bartender: ElfRig | null
   /** Bewegt den Barkeeper (falls vorhanden) – einmal pro Bild mit der Szenenzeit aufrufen. */
   update(time: number): void
   dispose(): void
@@ -206,6 +209,7 @@ function createBartender(solidMaterial: THREE.Material) {
   ladlePivot.add(ladleMesh)
 
   return {
+    elf,
     objects: [group, ladlePivot],
     update(time: number) {
       // Rühren: die Kelle kreist im Topf, der Wichtel lehnt sich mit.
@@ -258,6 +262,7 @@ export function createGluehweinStand(
 
   return {
     group,
+    bartender: bartender?.elf ?? null,
     update(time) {
       bartender?.update(time)
     },

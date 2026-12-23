@@ -133,6 +133,8 @@ function addSeatPresent(b: Builder): void {
 export interface Carousel extends Ride {
   /** Easter Egg nach der Schneeballschlacht: das Eichhörnchen auf dem ersten Rentier. */
   squirrel: THREE.Object3D
+  /** Der Wichtel im roten Schlitten. */
+  rider: THREE.Object3D
 }
 
 export function createCarousel(materials: RideMaterials): Carousel {
@@ -249,6 +251,7 @@ export function createCarousel(materials: RideMaterials): Carousel {
   return {
     group,
     squirrel,
+    rider,
     rideView(position, target) {
       // Auf dem weißen Rentier: knapp hinter dem Sattel sitzen und in Fahrtrichtung schauen.
       seats[2].localToWorld(position.set(-0.3, 0.78, 0))
@@ -537,6 +540,8 @@ export interface Train extends Ride {
   passenger: THREE.Group
   /** Der Führerstand der Lok – Ursprung am Lokboden, Blick nach vorn (+x). */
   cab: THREE.Group
+  /** Der Wichtel, der die Lok heizt. */
+  driver: THREE.Object3D
 }
 
 export function createTrain(materials: RideMaterials, radius: number): Train {
@@ -597,6 +602,7 @@ export function createTrain(materials: RideMaterials, radius: number): Train {
     group,
     passenger,
     cab,
+    driver,
     rideView(position, target) {
       // Auf dem Tender sitzen (er hat keine Ladung im Weg): vorn dampft die Lok, dahinter die Strecke.
       carSpot(CARS[1], 1.45, position)

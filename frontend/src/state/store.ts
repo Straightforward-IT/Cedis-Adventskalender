@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import type { InspectButton } from '../scene/market.ts'
 import type { CalendarInfo, CalendarMode, OwnWish, SnowReport, Wish } from '../api/types.ts'
 import { DEFAULT_CALENDAR_YEAR, TOTAL_DAYS } from '../lib/calendar.ts'
 import { GATE_DAY } from '../lib/places.ts'
@@ -101,8 +102,10 @@ export interface AppState {
   sceneFailed: boolean
   /** Name des Easter Eggs, auf das die Kamera gerade zoomt – sonst null. */
   inspecting: string | null
+  /** Der Name ist gesprochen (Santa antwortet) – dann steht er in einer Sprechblase. */
+  inspectSpeech: boolean
   /** Knöpfe des herangeholten Dings (z. B. „Schneller drehen“ am Riesenrad). */
-  inspectActions: { id: string; label: string }[]
+  inspectActions: InspectButton[]
   /** Herangeholtes Tier, dem man einen Namen geben kann: sein Schlüssel in `progress.names`. */
   inspectNameKey: string | null
   /** Auf dem Weihnachtsmarkt: die Bude, vor der man gerade steht – sonst null. */
@@ -145,6 +148,7 @@ export const useStore = create<AppState>()(() => ({
   look: 0,
   sceneFailed: false,
   inspecting: null,
+  inspectSpeech: false,
   inspectActions: [],
   inspectNameKey: null,
   marketSpot: null,

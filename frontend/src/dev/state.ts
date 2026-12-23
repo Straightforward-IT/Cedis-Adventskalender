@@ -106,6 +106,8 @@ export function createPreviewState(route: PreviewRoute): AppState {
     completeThrough(state, TOTAL_DAYS, timestamp)
     // Am Baum ist auch der goldene Schlüssel schon im Tor gewesen.
     state.progress.games[TOTAL_DAYS] = { wave: 8, wood: 0, crackers: [], gateOpen: true }
+    // Genug Eichhörnchen, um in der Wechselstube alles auszuprobieren.
+    state.progress.squirrels = 90
   }
   if (screen === 'house' || screen === 'scanner' || screen === 'selfie') state.focusedDay = day
   if (screen === 'house') {

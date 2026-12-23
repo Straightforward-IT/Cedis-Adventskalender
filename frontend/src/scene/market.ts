@@ -1,12 +1,21 @@
 import * as THREE from 'three'
 import { createRandom, hashSeed } from '../lib/rng.ts'
+import { BAUBLE_COLORS, MAX_BAUBLES, PRICES, emptyShop, exchangeable, hasGoldenSquirrel } from '../lib/shop.ts'
+import type { Shop, ShopItem, Trophy } from '../lib/shop.ts'
 import { TOTAL_DAYS } from '../lib/calendar.ts'
 import { Builder } from './batch.ts'
+import { sampleCameraPath } from './cameraPath.ts'
+import type { CameraKey } from './cameraPath.ts'
 import { GREY_COAT, TUXEDO_COAT, buildBalconyCat } from './cat.ts'
 import type { CatCoat } from './cat.ts'
 import { buildPeekingElf, createElf } from './elf.ts'
 import type { ElfRig } from './elf.ts'
+import { PEEKING_ELF_GEAR, createElfGear, createSteamMaterial, dressStandingElf } from './elfGear.ts'
+import type { ElfGear, ElfGearOptions } from './elfGear.ts'
 import { addStreetLantern } from './environment.ts'
+import { BOOTH, ROCKET_CRATE, addExchangeBooth, createBanker } from './exchangeBooth.ts'
+import { FIREWORKS, createFireworks } from './fireworks.ts'
+import { BEFORE_GATE, createGateGuards } from './gateGuards.ts'
 import { buildMug, createGluehweinStand } from './gluehweinStand.ts'
 import { createMeadowHerd } from './meadowReindeer.ts'
 import type { MeadowHerd } from './meadowReindeer.ts'
@@ -31,6 +40,8 @@ import {
   marketBulb,
 } from './marketStalls.ts'
 import type { StallStyle } from './marketStalls.ts'
+import { BAUBLE_FLIGHT, baubleSpot, createDoorStars, createGoldMaterial, createGoldenSquirrel, createTreeBaubles } from './marketTrophies.ts'
+import type { DoorStars } from './marketTrophies.ts'
 import { createGlowMaterial } from './materials.ts'
 import type { TimeUniform } from './materials.ts'
 import { BERRY, BULB_COLORS, GOLD, IRON, PINE, SNOW, WOOD, WOOD_DARK, col } from './palette.ts'
@@ -39,9 +50,12 @@ import type { Builders } from './props.ts'
 import { decodeHaircut } from '../minigames/games/barber/model.ts'
 import { createHairRig } from './santaHair.ts'
 import type { HairRig } from './santaHair.ts'
+import { SANTA_WISDOM, createEnlightenment } from './santaWisdom.ts'
 import { buildSleigh, buildStandingSanta, SANTA_HEAD_Y } from './sleigh.ts'
 import { createStollen } from './stollenWindow.ts'
+import { createShopMarkers } from './shopMarkers.ts'
 import { buildSquirrel } from './squirrel.ts'
+import { PYRAMID, createSquirrelPyramid } from './squirrelPyramid.ts'
 import { STATS_BOARD_ASPECT, WISH_BOARD_ASPECT, createMarketSigns, createStatsBoardTexture, createWishBoardTexture } from './textures.ts'
 import type { BoardStats, NumberAtlas, WishNote } from './textures.ts'
 import { ROAD_WIDTH, TREE_HEIGHT, TREE_Z } from './world.ts'
@@ -74,6 +88,10 @@ const SPOTS = {
   board: { angle: deg(11), radius: 6.6 },
   /** Das Wunschbrett – rechts neben Santas Bühne (vom Baum aus gesehen), zum Baum gedreht. */
   wishes: { angle: deg(164.5), radius: 15.4 },
+  /** Die Wechselstube – die erste Bude nach dem Tor, zum Rundweg gedreht. */
+  exchange: { angle: deg(334), radius: 13.15 },
+  /** Hier bauen die Eichhörnchen ihre Pyramide. */
+  pyramid: { angle: deg(316), radius: 7.7 },
 } as const
 /** Das Wunschbrett: Breite und Unterkante der Pinnwand. */
 const WISH_BOARD = { width: 1.9, bottom: 0.7 }
@@ -133,6 +151,7 @@ const SIGNS = [
   { text: 'Erzgebirge', color: '#2f6650' },
   { text: 'Erinnerungen', color: '#7b3b34' },
   { text: 'Riesenrad', color: '#b4403a' },
+  { text: 'Wechselstube', color: '#7b3b34' },
 ] as const
 
 export interface MarketView {
@@ -148,15 +167,24 @@ export interface MarketView {
  * Etwas, das man mit einem herangeholten Ding tun kann – erscheint als Knopf unter seinem Namen
  * (z. B. „Schneller drehen“ am Riesenrad). `run` darf die Liste ändern; sie wird danach neu gelesen.
  */
+/** Ein Knopf am herangeholten Ding. */
 export interface InspectAction {
   id: string
   label: string
+  /** Kostet so viele Münzen. */
+  price?: number
+  /** Farbauswahl: Der Knopf ist ein Punkt in dieser Farbe. */
+  swatch?: string
   run(): void
 }
+/** Was die Bedienoberfläche davon braucht. */
+export type InspectButton = Omit<InspectAction, 'run'>
 
 export interface MarketInspectable {
   id: string
   label: string
+  /** `label` ist gesprochen: erscheint als Sprechblase. */
+  speech?: boolean
   /** Ein Tier, dem man einen eigenen Namen geben kann (gespeichert unter seiner `id`). */
   nameable?: boolean
   /** So weit über dem Tier schwebt sein Namensschild (sonst wird es ausgemessen). */
@@ -182,6 +210,16 @@ export interface MarketOptions {
   onTreeTap?(): void
   /** Am Wunschbrett: „Alle lesen“ gedrückt. */
   onReadWishes?(): void
+  /** Etwas kaufen (bei Kugeln mit Farbe). Liefert, ob die Münzen gereicht haben. */
+  onBuy?(item: ShopItem, color: number): boolean
+  /** Alle noch nicht eingetauschten Eichhörnchen zu Münzen machen. */
+  onExchange?(): void
+  /** Name oder Knöpfe des herangeholten Dings haben sich von selbst geändert (eine Kamerafahrt ist zu Ende). */
+  onInspectChange?(): void
+  /** Seitenverhältnis des Bilds – im Hochformat brauchen Kamerafahrten mehr Abstand. */
+  aspect?(): number
+  /** Wo die Herrnhuter Sterne hängen: an der Hauswand über jeder Haustür. */
+  doorStarSpots?(): THREE.Vector3[]
 }
 
 export interface Market {
@@ -203,6 +241,12 @@ export interface Market {
   setWishes(notes: readonly WishNote[], total: number): void
   /** Ein Selfie für die Erinnerungswand (null: wieder die Hausnummer). */
   setSelfie(day: number, texture: THREE.Texture | null): void
+  /** Einkäufe auf dem Markt und die Zahl der getroffenen Eichhörnchen (für die Wechselstube). */
+  setShop(shop: Shop, squirrels: number): void
+  /** Läuft gerade eine Kamerafahrt? Dann muss sich der Markt auch aus der Ferne weiterbewegen. */
+  readonly filming: boolean
+  /** Der Himmel blitzt im Feuerwerk auf: Stärke (0 … ~1) und Farbe. */
+  readonly flash: { strength: number; color: THREE.Color }
   /** Was man antippen kann – `viewer` ist der Standort der Kamera. */
   inspectables(viewer: THREE.Vector3): MarketInspectable[]
   repaintText(): void
@@ -366,7 +410,7 @@ export function createMarket(options: MarketOptions): Market {
     }
 
     // Bänke am Innenrand, zwischen den Stationen – mit Blick auf die Buden
-    for (const degrees of [67.5, 157.5, 292.5, 337.5]) {
+    for (const degrees of [22.5, 67.5, 157.5, 292.5]) {
       solid.within(spot(deg(degrees), inner - 0.75, Math.PI), () => {
         const seat = col(WOOD)
         const dark = col(WOOD_DARK)
@@ -679,7 +723,7 @@ export function createMarket(options: MarketOptions): Market {
   }
 
   // Schneemänner am Eingang
-  for (const [angle, accent] of [[deg(33), '#3f7a5f'], [deg(327), BERRY]] as const) {
+  for (const [angle, accent] of [[deg(33), '#3f7a5f'], [deg(325.5), BERRY]] as const) {
     const position = at(angle, 13.7)
     addSnowman(b, position.x, position.z, col(accent), 1.15)
   }
@@ -737,6 +781,8 @@ export function createMarket(options: MarketOptions): Market {
     }
     halo.quad(0, 0.05, 1.6, 5, 3.2, haloOf(col('#ffd27a'), 0.3), FLAT, INSIDE)
   })
+
+  inside(b, spot(SPOTS.exchange.angle, SPOTS.exchange.radius, Math.PI), () => addExchangeBooth(b))
 
   // Ein Kissen auf der Theke der Erzgebirge-Bude – der Stammplatz der grauen Katze
   inside(b, spot(SPOTS.oreMountains.angle, SPOTS.oreMountains.radius, Math.PI), () => {
@@ -806,6 +852,11 @@ export function createMarket(options: MarketOptions): Market {
       width: 1.64,
       height: 0.41,
       uv: signs.cell(4),
+    }, {
+      matrix: spot(SPOTS.exchange.angle, SPOTS.exchange.radius, Math.PI).multiply(new THREE.Matrix4().makeTranslation(0, BOOTH.sign.y, BOOTH.depth / 2 + 0.008)),
+      width: BOOTH.sign.width,
+      height: BOOTH.sign.height,
+      uv: signs.cell(5),
     }]),
   )
   group.add(meshOf(signGeometry, signMaterial))
@@ -851,7 +902,7 @@ export function createMarket(options: MarketOptions): Market {
   const stand = createGluehweinStand(solidMaterial, time, { bartender: true })
   place(stand.group, SPOTS.gluehwein.angle, SPOTS.gluehwein.radius, Math.PI)
   group.add(stand.group)
-  const standHit = hitbox(3.8, 3.6, 3, 1.8)
+  const standHit = hitbox(3.8, 4.5, 3, 1.8)
   standHit.position.z = -1
   stand.group.add(standHit)
 
@@ -881,10 +932,11 @@ export function createMarket(options: MarketOptions): Market {
     // Mitten im Fahrgeschäft: Was direkt vor einem ist (Lok, Gondel, Rentier), soll nicht weggeschnitten werden.
     out.near = THREE.MathUtils.lerp(out.near ?? 0.8, 0.12, blend)
   }
-  const rideButtons = (state: { on: boolean }) =>
+  /** Eine Fahrt kostet eine Münze; aussteigen darf man umsonst. */
+  const rideButtons = (state: { on: boolean }): InspectAction[] =>
     state.on
       ? [{ id: 'leave', label: 'Aussteigen', run: () => (state.on = false) }]
-      : [{ id: 'ride', label: 'Mitfahren', run: () => (state.on = true) }]
+      : [{ id: 'ride', label: 'Mitfahren', price: PRICES.ride, run: () => void (state.on = buy('ride')) }]
   // Das Rad zeigt mit seiner Vorderseite zum Baum.
   place(wheel.group, SPOTS.wheel.angle, SPOTS.wheel.radius, Math.PI)
   group.add(wheel.group)
@@ -1000,7 +1052,9 @@ export function createMarket(options: MarketOptions): Market {
   // linken Hand. Alles wird erst gebaut, wenn es eine Frisur gibt.
   let styledSanta: THREE.Mesh | null = null
   let santaHair: HairRig | null = null
-  let santaHit: THREE.Mesh | null = null
+  const santaHit = hitbox(0.9, 1.9, 0.8, 0)
+  santaHit.position.set(0, 0.15, 0)
+  santa.add(santaHit)
   let haircut: string | null = null
   let haircutInput: string | null | undefined
   /** Beim Heranholen dreht sich Santa einmal stolz um sich selbst (Startzeit, −1: gerade nicht). */
@@ -1019,8 +1073,19 @@ export function createMarket(options: MarketOptions): Market {
   // ------------------------------------------------------------ Wichtel: Verkäufer und Spaziergänger
   /** Alle Wichtel atmen, blinzeln und schauen sich um; die Verkäufer winken, wenn man vor ihrer Bude ankommt. */
   const elves: { rig: ElfRig; greets: boolean; since: number }[] = []
-  const elfOf = (look: number, greets = false) => {
+  /** Becher, rote Nasen und Lebkuchenherzen aller Wichtel – sichtbar nach dem Kauf. */
+  const gear: ElfGear[] = []
+  const steamMaterial = createSteamMaterial(time)
+  materials.push(steamMaterial)
+  const dress = (rig: ElfRig, extras?: ElfGearOptions) => {
+    const wear = createElfGear(solidMaterial, steamMaterial, extras)
+    rig.root.add(wear.body)
+    rig.head.add(wear.head)
+    gear.push(wear)
+  }
+  const elfOf = (look: number, greets = false, extras?: ElfGearOptions) => {
     const rig = createElf(look, solidMaterial, elves.length * 3 + look)
+    dress(rig, extras)
     elves.push({ rig, greets, since: -1 })
     return rig.root
   }
@@ -1077,15 +1142,16 @@ export function createMarket(options: MarketOptions): Market {
   const giftGeometry = giftProp.solid.batch.build('lit')
   geometries.push(giftGeometry)
 
-  const strollers = [
-    { look: 0, direction: 1, angle: 0.7, speed: 0.55, extra: () => [withMug()] },
-    { look: 1, direction: -1, angle: 2.3, speed: 0.48, extra: () => [new THREE.Mesh(balloonGeometry, solidMaterial)] },
-    { look: 2, direction: 1, angle: 3.9, speed: 0.5, extra: lanternMeshes },
-    { look: 3, direction: -1, angle: 5.2, speed: 0.6, extra: () => [new THREE.Mesh(giftGeometry, solidMaterial)] },
-  ].map((walker) => {
+  const walkers: { look: number; direction: number; angle: number; speed: number; gear: ElfGearOptions; extra: () => THREE.Object3D[] }[] = [
+    { look: 0, direction: 1, angle: 0.7, speed: 0.55, gear: { mug: null }, extra: () => [withMug()] },
+    { look: 1, direction: -1, angle: 2.3, speed: 0.48, gear: { mug: [0.28, 0.47, 0.2] }, extra: () => [new THREE.Mesh(balloonGeometry, solidMaterial)] },
+    { look: 2, direction: 1, angle: 3.9, speed: 0.5, gear: {}, extra: lanternMeshes },
+    { look: 3, direction: -1, angle: 5.2, speed: 0.6, gear: { heart: [0, 0.57, 0.41] }, extra: () => [new THREE.Mesh(giftGeometry, solidMaterial)] },
+  ]
+  const strollers = walkers.map((walker) => {
     const root = new THREE.Group()
     const body = new THREE.Group()
-    body.add(elfOf(walker.look), ...walker.extra())
+    body.add(elfOf(walker.look, false, walker.gear), ...walker.extra())
     body.scale.setScalar(0.92)
     root.add(body)
     group.add(root)
@@ -1441,7 +1507,7 @@ export function createMarket(options: MarketOptions): Market {
   // Unsichtbare Tippflächen für die Buden, die Wand und den Baum
   const stallHits = (['lebkuchen', 'stars', 'oreMountains'] as const).map((key) => {
     const { angle, radius } = SPOTS[key]
-    const mesh = hitbox(STALL.width + 0.4, STALL.ridge + 0.4, STALL.depth + 0.8)
+    const mesh = hitbox(STALL.width + 0.4, STALL.ridge + 1.5, STALL.depth + 0.8)
     place(mesh, angle, radius, Math.PI)
     group.add(mesh)
     return mesh
@@ -1472,7 +1538,7 @@ export function createMarket(options: MarketOptions): Market {
   }
   applyPower()
 
-  const updateStrollers = (dt: number, t: number) => {
+  const updateStrollers = (dt: number, t: number, viewer?: THREE.Vector3) => {
     for (const walker of strollers) {
       walker.angle += (walker.direction * walker.speed * dt) / STROLL_RADIUS
       walker.stride += walker.speed * dt * 6.5
@@ -1480,6 +1546,8 @@ export function createMarket(options: MarketOptions): Market {
       const position = at(walker.angle, radius)
       walker.root.position.copy(position)
       walker.root.position.y += walkHeight(walker.angle)
+      // Bei einer Kamerafahrt läuft niemand direkt durchs Bild.
+      walker.root.visible = !(shot && viewer && walker.root.position.distanceTo(viewer) < 2.3)
       const heading = { x: Math.sin(walker.angle) * walker.direction, z: Math.cos(walker.angle) * walker.direction }
       walker.root.rotation.y = Math.atan2(heading.x, heading.z)
       walker.body.position.y = Math.abs(Math.sin(walker.stride)) * 0.06
@@ -1496,10 +1564,336 @@ export function createMarket(options: MarketOptions): Market {
     out.fov = fov
   }
 
+  // ------------------------------------------------------------ Einkaufen: Trophäen, Pyramide, Feuerwerk
+  const gold = createGoldMaterial()
+  materials.push(gold)
+  const boothMatrix = spot(SPOTS.exchange.angle, SPOTS.exchange.radius, Math.PI)
+  const banker = createBanker(solidMaterial, gold)
+  banker.group.applyMatrix4(boothMatrix)
+  group.add(banker.group)
+  const boothHit = hitbox(BOOTH.width + 0.5, 4, BOOTH.depth + 0.7)
+  const crateHit = hitbox(0.8, 1.1, 0.7)
+  crateHit.position.set(ROCKET_CRATE.x, 0, ROCKET_CRATE.z)
+  boothHit.add(crateHit)
+  boothHit.applyMatrix4(boothMatrix)
+  group.add(boothHit)
+
+  // Wichtel ohne eigene Gelenke: im Karussell, auf der Lok, hinter dem Stand
+  for (const rider of [carousel.rider, train.driver]) gear.push(dressStandingElf(rider, solidMaterial, steamMaterial))
+  if (stand.bartender) dress(stand.bartender, { heart: [0, 0.66, 0.285] })
+  {
+    const wear = createElfGear(solidMaterial, null, PEEKING_ELF_GEAR)
+    peekingElf.add(wear.body, wear.head)
+    gear.push(wear)
+  }
+
+  const STALL_ANGLE = SPOTS.stars.angle
+  const baubles = createTreeBaubles((index) => {
+    const { angle, radius, y } = baubleSpot(index, STALL_ANGLE)
+    return at(angle, radius, y)
+  }, solidMaterial, haloMaterial)
+  const guards = createGateGuards(options.gateX, solidMaterial)
+  // Vor dem Tor leuchtet es unabhängig davon, ob der Markt schon wach ist.
+  const goldenHalo = createGlowMaterial(time, { halo: true, fogAmount: 0.6 })
+  materials.push(goldenHalo)
+  const golden = createGoldenSquirrel(solidMaterial, gold, goldenHalo)
+  golden.group.position.set(options.gateX - 1.5, 0, TREE_Z + 5.7)
+  golden.group.rotation.y = -Math.PI / 2
+  const goldenHit = hitbox(1.4, 2.6, 1.4)
+  golden.group.add(goldenHit)
+  const pyramid = createSquirrelPyramid(solidMaterial)
+  place(pyramid.group, SPOTS.pyramid.angle, SPOTS.pyramid.radius)
+  const fireworks = createFireworks()
+  group.add(baubles.group, guards.group, golden.group, pyramid.group, fireworks.points)
+  const holder = (key: 'gluehwein' | 'lebkuchen' | 'stars' | 'oreMountains' | 'exchange') => {
+    const spotGroup = place(new THREE.Group(), SPOTS[key].angle, SPOTS[key].radius, Math.PI)
+    group.add(spotGroup)
+    return spotGroup
+  }
+  const markers = createShopMarkers({
+    gluehwein: holder('gluehwein'),
+    lebkuchen: holder('lebkuchen'),
+    stars: holder('stars'),
+    oreMountains: holder('oreMountains'),
+    exchange: holder('exchange'),
+  }, gold, haloMaterial)
+  markers.set(emptyShop())
+  const enlightenment = createEnlightenment()
+  /** Wie oft nach dem Geschenk gefragt wurde – und welche Antwort gerade im Raum steht. */
+  let giftQuestions = 0
+  let wisdom: string | null = null
+  const askForGift = () => {
+    wisdom = SANTA_WISDOM[giftQuestions % SANTA_WISDOM.length]
+    giftQuestions++
+    enlightenment.begin()
+  }
+  const hush = () => {
+    wisdom = null
+    enlightenment.end()
+  }
+  const santaActions = (): InspectAction[] =>
+    santa.visible ? [{ id: 'gift', label: 'Und … mein Geschenk?', run: askForGift }] : []
+  /** Die Sterne hängen entlang der ganzen Straße – sie werden erst gebaut, wenn sie jemand kauft. */
+  let doorStars: DoorStars | null = null
+
+  let shop = emptyShop()
+  let squirrelsHit = 0
+  /** Wird gerade gekauft: Diese Trophäe erscheint mit Auftritt statt einfach dazustehen. */
+  let buying: ShopItem | null = null
+  /** Das goldene Eichhörnchen ist verdient, sein Auftritt kommt nach der laufenden Kamerafahrt. */
+  let goldenWaiting = false
+
+  /** Eine Kamerafahrt: `keys` liegen zwischen dem Blick auf die Bude am Anfang und am Ende. */
+  interface Shot {
+    label: string
+    end: number
+    t: number
+    keys(base: CameraKey): CameraKey[]
+  }
+  let shot: Shot | null = null
+  const film = (label: string, end: number, keys: Shot['keys']) => {
+    shot = { label, end, t: 0, keys }
+  }
+  /** 0 im Querformat, 1 auf einem hochkant gehaltenen Telefon. */
+  const portrait = () => THREE.MathUtils.clamp((1.1 - (options.aspect?.() ?? 1.6)) / 0.6, 0, 1)
+  /** So weit vor dem Tor muss die Kamera stehen, damit beide Nussknacker ganz im Bild sind. */
+  const guardsDistance = (fov: number) =>
+    Math.max(7.2, 2.9 / (Math.tan(THREE.MathUtils.degToRad(fov / 2)) * (options.aspect?.() ?? 1.6)))
+  const shotKeys = (running: Shot, view: MarketView): CameraKey[] => {
+    const base: CameraKey = { t: 0, position: view.position.clone(), target: view.target.clone(), fov: view.fov }
+    // Im Hochformat weitet sich der Blick, damit links und rechts nichts abgeschnitten wird.
+    const wider = 13 * portrait()
+    const keys = running.keys(base).map((k) => (k.fov === base.fov ? k : { ...k, fov: Math.min(80, k.fov + wider) }))
+    return [base, ...keys, { ...base, t: running.end }]
+  }
+  const filmed = (view: (out: MarketView) => void) => (out: MarketView) => {
+    view(out)
+    if (shot) sampleCameraPath(shotKeys(shot, out), shot.t, out)
+  }
+  const key = (t: number, position: THREE.Vector3, target: THREE.Vector3, fov = 46): CameraKey => ({ t, position, target, fov })
+  const point = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z)
+
+  /** Das goldene Eichhörnchen erscheint – mit eigener Kamerafahrt vor das Tor. */
+  const revealGolden = () => {
+    goldenWaiting = false
+    golden.show(3.9)
+    const { x, z } = golden.group.position
+    const statue = point(x, 1.55, z)
+    film('Das goldene Eichhörnchen – du hast alles!', 12, () => [
+      key(1.9, point(options.gateX + 3, 8, 7), point(options.gateX - 9, 2, 8.5), 52),
+      // Von der Wiese aus – auf der Straßenseite stünde eine Tanne im Bild.
+      key(4, point(x - 4.6, 2.6, z + 3.6), statue),
+      key(8.2, point(x - 4.1, 1.9, z + 1.7), statue, 42),
+      key(10.1, point(options.gateX + 2.5, 7, 6), point(options.gateX + 10, 2, 5), 52),
+    ])
+  }
+  const cut = () => {
+    if (!shot) return
+    shot = null
+    if (goldenWaiting) {
+      goldenWaiting = false
+      golden.show(null)
+    }
+  }
+
+  /** Die Kamera läuft vor dem nächsten spazierenden Wichtel her und zeigt, was er Neues trägt. */
+  const filmStroller = (label: string, from: number) => {
+    const apart = (a: number, b: number) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)))
+    // Am Tor (Winkel 0) stünden die offenen Torflügel im Bild – dort lieber ein anderer Wichtel.
+    const detour = (walker: (typeof strollers)[number]) =>
+      apart(walker.angle, from) + (apart(walker.angle + walker.direction * 0.4, 0) < 0.65 ? 10 : 0)
+    const walker = strollers.reduce((best, next) => (detour(next) < detour(best) ? next : best))
+    film(label, 8.2, (base) => {
+      const ahead = at(walker.angle + walker.direction * (0.25 + 0.05 * portrait()), STROLL_RADIUS - 0.35, 1.35 + walkHeight(walker.angle))
+      const face = at(walker.angle, STROLL_RADIUS, 0.95 + walkHeight(walker.angle))
+      return [{ ...base, t: 1.4 }, key(3.2, ahead, face, 38), key(6.4, ahead, face, 38)]
+    })
+  }
+
+  const filmFireworks = () => {
+    const { ignite, finale, end } = FIREWORKS
+    const pad = point(ROCKET_CRATE.x, ROCKET_CRATE.y + 0.25, ROCKET_CRATE.z).applyMatrix4(boothMatrix)
+    const front = (x: number, y: number, z: number) => point(x, y, z).applyMatrix4(boothMatrix)
+    const sky = (y: number) => point(center.x, y, center.z)
+    const turn = (degrees: number, radius: number, y: number) => at(deg(degrees), radius, y)
+    const calm = typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+    const path: Shot['keys'] = calm
+      ? () => [key(2.4, turn(336, 26, 9), sky(16), 66), key(end - 2, turn(336, 26, 9), sky(16), 66)]
+      : () => [
+          // An der Kiste: Die Zündschnur zischt …
+          key(1.3, front(ROCKET_CRATE.x + 0.5, 1.15, 2.3), pad, 40),
+          key(ignite - 0.1, front(ROCKET_CRATE.x + 0.35, 1.0, 2.0), pad, 38),
+          // … der ersten Rakete nach in den Himmel …
+          key(ignite + 1.5, turn(338, 13.6, 3.2), sky(19), 62),
+          key(ignite + 3.2, turn(336, 19, 8), sky(18), 64),
+          // … im weiten Bogen hoch über dem Markt …
+          key(9.5, turn(318, 29, 15), sky(16.5), 62),
+          key(14.5, turn(278, 31, 18), sky(17), 60),
+          key(18.6, turn(243, 31, 19.5), sky(17), 60),
+          // … und hinunter neben den Baum: Das Finale explodiert genau über einem.
+          key(finale - 0.6, turn(268, 13.5, 2.4), sky(16.5), 72),
+          key(finale + 2.6, turn(282, 12.6, 1.6), sky(16.5), 74),
+          key(end - 2.4, turn(300, 13, 1.8), sky(15.5), 72),
+        ]
+    film('Feuerwerk über dem Weihnachtsmarkt', end, path)
+    // Herz, Stern und Tannenbaum sollen zur Kamera zeigen, wo sie dann gerade ist.
+    const start: MarketView = { position: new THREE.Vector3(), target: new THREE.Vector3(), fov: 42 }
+    boothView(start)
+    const keys = shotKeys(shot!, start)
+    const eye: MarketView = { position: new THREE.Vector3(), target: new THREE.Vector3(), fov: 42 }
+    fireworks.start(
+      {
+        center,
+        pad,
+        facing: (t) => {
+          sampleCameraPath(keys, t + 0.6, eye)
+          return Math.atan2(eye.position.x - center.x, eye.position.z - center.z)
+        },
+      },
+      hashSeed('feuerwerk', Math.floor(time.value * 1000)),
+    )
+  }
+
+  /** Kauft etwas und setzt es in Szene. Liefert, ob die Münzen gereicht haben. */
+  const buy = (item: ShopItem, color = 0): boolean => {
+    buying = item
+    const paid = options.onBuy?.(item, color) ?? false
+    buying = null
+    if (!paid) return false
+    const { gateX } = options
+    switch (item) {
+      case 'round':
+        filmStroller('Lokalrunde – prost!', SPOTS.gluehwein.angle)
+        break
+      case 'heart':
+        filmStroller('Ein Herz für alle Wichtel', SPOTS.lebkuchen.angle)
+        break
+      case 'bauble': {
+        const { angle, radius, y } = baubleSpot(shop.baubles.length - 1, STALL_ANGLE)
+        const hang = at(angle, radius, y - 0.4)
+        const { delay, duration } = BAUBLE_FLIGHT
+        // Um den Baum herum statt mittendurch
+        const turn = Math.atan2(Math.sin(angle - STALL_ANGLE), Math.cos(angle - STALL_ANGLE))
+        film('Deine Kugel hängt am großen Baum', delay + duration + 4.6, () => [
+          key(delay + duration * 0.55, at(STALL_ANGLE + turn * 0.55, 10.4, 3.2), at(STALL_ANGLE + turn * 0.8, radius, y + 0.8), 48),
+          key(delay + duration + 0.3, at(STALL_ANGLE + turn + 0.12, radius + 4.4, y + 0.5), hang, 42),
+          key(delay + duration + 2.6, at(STALL_ANGLE + turn - 0.06, radius + 3.9, y + 0.3), hang, 40),
+        ])
+        break
+      }
+      case 'nutcrackers': {
+        // Übers Tor hinweg nach draußen – von dort sieht man sie im Gleichschritt herausmarschieren.
+        const away = guardsDistance(46 + 13 * portrait())
+        const post = point(gateX - BEFORE_GATE, 1.45, TREE_Z)
+        film('Zwei Nussknacker bewachen jetzt das Tor', 12.4, () => [
+          key(1.7, point(gateX + 3.4, 8, 3.2), point(gateX - 10, 2, 4.6), 52),
+          key(3.7, point(gateX - away - 2.4, 2.8, 5.6), post, 48),
+          key(6.4, point(gateX - away, 1.9, 5.5), post, 46),
+          key(9.4, point(gateX - away + 0.7, 1.7, 5.5), post, 46),
+          key(10.9, point(gateX + 2.2, 2.6, 5.5), point(gateX + 9, 2, 3), 50),
+        ])
+        break
+      }
+      case 'stars': {
+        const spots = options.doorStarSpots?.() ?? []
+        const last = Math.max(...spots.map(({ x }) => x))
+        const first = last - 66
+        film('Über jeder Haustür leuchtet jetzt ein Stern', 18.4, () => [
+          key(1.9, point(gateX + 6, 12, 4), point(gateX - 22, 3, 3), 52),
+          key(5.2, point(first - 5, 5, 9), point(first + 5, 3.1, 0.5), 50),
+          key(6.4, point(first - 2, 3.3, 8.4), point(first + 5.5, 3, 0.4), 50),
+          key(14, point(last - 3, 3.3, 8.4), point(last + 4.5, 3, 0.4), 50),
+          key(16, point(gateX - 5, 9, 6), point(gateX + 8, 4, 4.5), 52),
+        ])
+        break
+      }
+      case 'nuts': {
+        pyramid.start(hashSeed('nuesse', Math.floor(time.value * 1000)))
+        const { angle, radius } = SPOTS.pyramid
+        const eye = (distance: number, y: number, side = 0) => at(angle + side, radius + distance, y)
+        film('Eine Tüte Nüsse für alle!', PYRAMID.end, () => [
+          key(1.5, eye(5.7, 2.6, 0.06), at(angle, radius, 0.7), 50),
+          key(PYRAMID.ready, eye(5.2, 2.3, -0.02), at(angle, radius, 1.05), 48),
+          key(PYRAMID.tumble + 0.6, eye(4.9, 2.1, -0.08), at(angle, radius, 1.05), 48),
+          key(PYRAMID.end - 1.6, eye(5.6, 2.4, -0.04), at(angle, radius, 0.8), 50),
+        ])
+        break
+      }
+      case 'fireworks':
+        filmFireworks()
+        break
+      case 'ride':
+        break
+    }
+    return true
+  }
+
+  const boothView = inspectView(at(SPOTS.exchange.angle, SPOTS.exchange.radius - 0.2, 1.62), SPOTS.exchange.angle, 4.1, 0.12, 44)
+
+  const applyShop = (next: Shop) => {
+    const first = shop.baubles.length === 0 && next.baubles.length > 1
+    shop = next
+    markers.set(next)
+    const has = (trophy: Trophy) => next.owned.includes(trophy)
+    for (const wear of gear) wear.set(has('round'), has('heart'))
+    const stall = at(SPOTS.stars.angle, SPOTS.stars.radius - 1.1, 1.5)
+    baubles.set(next.baubles, buying === 'bauble' && !first ? stall : null)
+
+    if (!has('nutcrackers')) guards.group.visible = false
+    else if (!guards.group.visible) guards.show(buying === 'nutcrackers' ? 6.4 : null)
+
+    if (has('stars') && !doorStars) {
+      const spots = options.doorStarSpots?.() ?? []
+      if (spots.length > 0) {
+        doorStars = createDoorStars(spots, time, solidMaterial)
+        group.add(doorStars.group)
+        const last = Math.max(...spots.map(({ x }) => x))
+        doorStars.show(buying === 'stars' ? { from: last - 64, to: last + 8, delay: 5.6, seconds: 7.6 } : null)
+      }
+    }
+    if (doorStars) doorStars.group.visible = has('stars')
+
+    if (!hasGoldenSquirrel(next)) {
+      golden.group.visible = false
+      goldenWaiting = false
+    } else if (!golden.group.visible && !goldenWaiting) {
+      if (buying) goldenWaiting = true
+      else golden.show(null)
+    }
+  }
+
+  const updateShop = (dt: number, t: number) => {
+    banker.update(dt, t)
+    markers.update(dt, t)
+    baubles.update(dt, t)
+    guards.update(dt)
+    golden.update(dt, t)
+    pyramid.update(dt)
+    fireworks.update(dt)
+    doorStars?.update(dt)
+    if (!shot) return
+    shot.t += dt
+    if (shot.t < shot.end) return
+    shot = null
+    if (goldenWaiting) revealGolden()
+    options.onInspectChange?.()
+  }
+
   return {
     group,
+    get filming() {
+      return shot !== null
+    },
+    get flash() {
+      return { strength: fireworks.flash, color: fireworks.flashColor }
+    },
+    setShop(next, squirrels) {
+      squirrelsHit = squirrels
+      applyShop(next)
+    },
     update(dt, viewer) {
       const t = time.value
+      updateShop(dt, t)
       if (power !== targetPower) {
         power = targetPower > power ? Math.min(targetPower, power + dt * 0.45) : Math.max(targetPower, power - dt * 0.8)
         applyPower()
@@ -1513,7 +1907,7 @@ export function createMarket(options: MarketOptions): Market {
       train.update(dt, t, power)
       stand.update(t)
       if (power > 0.4) {
-        updateStrollers(dt, t)
+        updateStrollers(dt, t, viewer)
         updateResidents(dt, t)
         updateCocoaSquirrel(dt, t)
         updateCatToy(dt)
@@ -1542,9 +1936,12 @@ export function createMarket(options: MarketOptions): Market {
           if (progress >= 1 || progress < 0) santaSpin = -1
           else spin = THREE.MathUtils.smootherstep(progress, 0, 1) * TAU
         }
-        santa.rotation.z = Math.sin(t * 2.2) * 0.1
-        santa.rotation.y = Math.sin(t * 0.6) * 0.3 + spin
-        santa.position.y = santaBase.y + Math.abs(Math.sin(t * 2.2)) * 0.05
+        // Spricht er Weises, wird er ganz ruhig und schwebt ein Stück über der Bühne.
+        const calm = enlightenment.update(dt)
+        const lively = 1 - calm
+        santa.rotation.z = Math.sin(t * 2.2) * 0.1 * lively
+        santa.rotation.y = Math.sin(t * 0.6) * 0.3 * lively + spin
+        santa.position.y = santaBase.y + Math.abs(Math.sin(t * 2.2)) * 0.05 * lively + calm * (0.2 + Math.sin(t * 1.1) * 0.035)
       }
       if (catRoot.visible) {
         catTail.rotation.y = Math.sin(t * 1.3) * 0.45 + Math.max(0, Math.sin(t * 0.37)) ** 8 * Math.sin(t * 14) * 0.25
@@ -1627,9 +2024,10 @@ export function createMarket(options: MarketOptions): Market {
       })
       list.push({
         id: 'market-gluehwein',
-        label: 'Glühweinstand',
+        label: shop.owned.includes('round') ? 'Glühweinstand – heute auf deine Kosten!' : 'Glühweinstand',
         object: stand.group,
         view: inspectView(at(SPOTS.gluehwein.angle, SPOTS.gluehwein.radius + 0.4, 1.7), SPOTS.gluehwein.angle, 5.2, 0.1),
+        actions: () => trophy('round', 'Lokalrunde für alle'),
       })
       const carouselView = inspectView(at(SPOTS.carousel.angle, SPOTS.carousel.radius, 2.2), SPOTS.carousel.angle, 6.4, 0.4, 44)
       list.push({
@@ -1646,6 +2044,21 @@ export function createMarket(options: MarketOptions): Market {
         },
         actions: () => rideButtons(carouselRide),
       })
+      /** Kaufknopf für eine Trophäe – solange man sie noch nicht hat. */
+      const trophy = (item: Trophy, label: string): InspectAction[] =>
+        shop.owned.includes(item) ? [] : [{ id: item, label, price: PRICES[item], run: () => void buy(item) }]
+      const goods = {
+        lebkuchen: () => trophy('heart', 'Herz für alle Wichtel'),
+        oreMountains: () => trophy('nutcrackers', 'Zwei Nussknacker fürs Tor'),
+        stars: () => [
+          ...(shop.baubles.length < MAX_BAUBLES
+            ? BAUBLE_COLORS.map(({ name, color }, index) => ({
+                id: `bauble-${index}`, label: `Kugel für den Baum in ${name}`, price: PRICES.bauble, swatch: color, run: () => void buy('bauble', index),
+              }))
+            : []),
+          ...trophy('stars', 'Sterne über alle Haustüren'),
+        ],
+      }
       const stallLabels = { lebkuchen: 'Lebkuchenbude', stars: 'Sterne & Kugeln', oreMountains: 'Erzgebirge-Bude' } as const
       ;(['lebkuchen', 'stars', 'oreMountains'] as const).forEach((key, index) => {
         const { angle, radius } = SPOTS[key]
@@ -1654,6 +2067,7 @@ export function createMarket(options: MarketOptions): Market {
           label: stallLabels[key],
           object: stallHits[index],
           view: inspectView(stallTarget(angle, radius), angle, 4.4, 0.15),
+          actions: () => goods[key](),
         })
       })
       list.push({
@@ -1690,13 +2104,14 @@ export function createMarket(options: MarketOptions): Market {
         object: wallHit,
         view: inspectView(at(wall.angle, wall.radius, 2.5), wall.angle, 5.4, 0, 44),
       })
-      if (haircut && santa.visible && santaHit) {
+      if (santa.visible) {
         list.push({
           id: 'market-santa',
-          label: 'Santa mit frischer Frisur – vom Barber Klaus!',
-          object: santaHit,
-          // Santa steht auf der Bühne – der Tipp soll ihn treffen, nicht den Schlitten dahinter.
-          pickBonus: 1.5,
+          label: wisdom ?? (haircut ? 'Santa mit frischer Frisur – vom Barber Klaus!' : 'Santa ist da!'),
+          speech: wisdom !== null,
+          actions: santaActions,
+          // Die ganze Bühne gehört ihm: Ein Tipp auf Schlitten, Rentiere oder Geschenke führt auch zu Santa.
+          object: sleighSpot,
           view: (out) => {
             // Von der festen Standhöhe aus, nicht vom Hüpfen – sonst wackelt die Kamera mit.
             out.target.copy(santaBase).add(SANTA_LOOK.target)
@@ -1706,16 +2121,19 @@ export function createMarket(options: MarketOptions): Market {
             out.fov = 34
           },
           focus: (on) => {
-            if (on) santaSpin = time.value
+            hush()
+            if (on && haircut) santaSpin = time.value
           },
         })
+      } else {
+        // Noch ohne Santa steht hier nur sein Schlitten.
+        list.push({
+          id: 'market-sleigh',
+          label: 'Santas Schlitten',
+          object: sleighSpot,
+          view: inspectView(at(SPOTS.sleigh.angle, SPOTS.sleigh.radius - 0.4, 1.4), SPOTS.sleigh.angle, 5.6, 0.5, 44),
+        })
       }
-      list.push({
-        id: 'market-sleigh',
-        label: santa.visible ? 'Santa ist da!' : 'Santas Schlitten',
-        object: sleighSpot,
-        view: inspectView(at(SPOTS.sleigh.angle, SPOTS.sleigh.radius - 0.4, 1.4), SPOTS.sleigh.angle, 5.6, 0.5, 44),
-      })
       list.push({
         id: 'market-wheel',
         label: ride.on ? 'Riesenrad – hoch über dem Markt' : 'Riesenrad',
@@ -1739,10 +2157,7 @@ export function createMarket(options: MarketOptions): Market {
         focus: (on) => {
           if (!on) ride.on = false
         },
-        actions: () =>
-          ride.on
-            ? [{ id: 'leave', label: 'Aussteigen', run: () => (ride.on = false) }]
-            : [{ id: 'ride', label: 'Mitfahren', run: () => (ride.on = true) }],
+        actions: () => rideButtons(ride),
       })
       list.push({
         id: 'market-train',
@@ -1934,7 +2349,72 @@ export function createMarket(options: MarketOptions): Market {
           })
         })
       }
-      return list
+      const waiting = exchangeable(shop, squirrelsHit)
+      list.push({
+        id: 'market-exchange',
+        label: 'Wechselstube: 1 Eichhörnchen = 1 Münze',
+        object: boothHit,
+        view: boothView,
+        focus: (on) => {
+          if (on) banker.cheer()
+        },
+        actions: () => [
+          ...(waiting > 0
+            ? [{
+                id: 'exchange',
+                label: `${waiting} Eichhörnchen eintauschen`,
+                run: () => {
+                  options.onExchange?.()
+                  banker.cheer()
+                },
+              }]
+            : []),
+          { id: 'nuts', label: 'Tüte Nüsse', price: PRICES.nuts, run: () => void buy('nuts') },
+          { id: 'fireworks', label: 'Feuerwerk', price: PRICES.fireworks, run: () => void buy('fireworks') },
+        ],
+      })
+      if (guards.group.visible) {
+        list.push({
+          id: 'market-guards',
+          label: 'Die Nussknacker-Wache – klack, klack!',
+          object: guards.hit,
+          view: (out) => {
+            // Immer von der Straße aus, beide im Profil.
+            out.fov = 46 + 13 * portrait()
+            out.target.set(options.gateX - BEFORE_GATE, 1.45, TREE_Z)
+            out.position.set(options.gateX - guardsDistance(out.fov), 1.8, TREE_Z)
+          },
+          focus: (on) => {
+            if (on) guards.greet()
+          },
+        })
+      }
+      if (golden.group.visible) {
+        list.push({
+          id: 'market-golden',
+          label: 'Das goldene Eichhörnchen – für die besten Kunden',
+          object: goldenHit,
+          pickBonus: 1,
+          view: (out) => {
+            const { x, z } = golden.group.position
+            out.target.set(x, 1.5, z)
+            out.position.set(x - 4.1, 2, z + 1.9)
+            out.fov = 42
+          },
+        })
+      }
+      // Während einer Kamerafahrt gehört das Bild ihr: kein Knopf, eigene Überschrift.
+      return list.map((item) => ({
+        ...item,
+        label: shot?.label ?? item.label,
+        view: filmed(item.view),
+        focus: (on: boolean) => {
+          // Auch wer mittendrin „Zurück“ tippt, beendet die Kamerafahrt.
+          cut()
+          item.focus?.(on)
+        },
+        actions: () => (shot ? [] : item.actions?.() ?? []),
+      }))
     },
     setSantaHaircut(code) {
       if (code === haircutInput) return
@@ -1952,11 +2432,6 @@ export function createMarket(options: MarketOptions): Market {
           santaHair.group.position.set(0, SANTA_HEAD_Y, 0)
           santa.add(santaHair.group)
         }
-        if (!santaHit) {
-          santaHit = hitbox(0.9, 1.9, 0.8, 0)
-          santaHit.position.set(0, 0.15, 0)
-          santa.add(santaHit)
-        }
         santaHair.set(cut)
       }
       classicSanta.visible = !cut
@@ -1973,8 +2448,11 @@ export function createMarket(options: MarketOptions): Market {
       signs.repaint()
       board.repaint()
       wishBoard.repaint()
+      markers.repaint()
     },
     dispose() {
+      for (const part of [banker, markers, baubles, guards, golden, pyramid, fireworks, enlightenment]) part.dispose()
+      doorStars?.dispose()
       santaHair?.dispose()
       counterStollen.dispose()
       herd?.dispose()

@@ -1,22 +1,26 @@
 import { describe, expect, it } from 'vitest'
 import { MARKET_LOOP, MARKET_STATIONS, adjacentShopWalk, nearestShopWalk } from './marketLayout.ts'
 
-const ore = 9.03 // Erzgebirge-Bude, die erste Bude nach dem Tor
+const bank = 5.22 // Wechselstube, die erste nach dem Tor
+const ore = 9.03 // danach die Erzgebirge-Bude
 const mulled = MARKET_LOOP - ore // Glühweinstand, die letzte vor dem Tor
 
 describe('Einrasten an den Haltepunkten', () => {
   it('rastet an der nächsten Bude ein – und an der Toröffnung, wenn die näher ist', () => {
     expect(nearestShopWalk(1)).toBeCloseTo(0, 1)
-    expect(nearestShopWalk(6)).toBeCloseTo(ore, 1)
+    expect(nearestShopWalk(5)).toBeCloseTo(bank, 1)
+    expect(nearestShopWalk(8)).toBeCloseTo(ore, 1)
     expect(nearestShopWalk(MARKET_LOOP - 1)).toBeCloseTo(MARKET_LOOP, 1)
     expect(nearestShopWalk(MARKET_LOOP - 6)).toBeCloseTo(mulled, 1)
   })
 
   it('geht Schritt für Schritt über das Tor hinweg im Kreis', () => {
     expect(adjacentShopWalk(mulled, 1)).toBeCloseTo(MARKET_LOOP, 1)
-    expect(adjacentShopWalk(0, 1)).toBeCloseTo(ore, 1)
+    expect(adjacentShopWalk(0, 1)).toBeCloseTo(bank, 1)
+    expect(adjacentShopWalk(bank, 1)).toBeCloseTo(ore, 1)
     expect(adjacentShopWalk(0, -1)).toBeCloseTo(mulled - MARKET_LOOP, 1)
-    expect(adjacentShopWalk(ore, -1)).toBeCloseTo(0, 1)
+    expect(adjacentShopWalk(ore, -1)).toBeCloseTo(bank, 1)
+    expect(adjacentShopWalk(bank, -1)).toBeCloseTo(0, 1)
   })
 
   it('landet immer genau an einem Haltepunkt', () => {

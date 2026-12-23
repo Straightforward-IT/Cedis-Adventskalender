@@ -21,6 +21,8 @@ import {
   selectCalendarStorage,
   MAX_ANIMAL_NAME,
 } from '../lib/storage.ts'
+import { buy, exchangeAll } from '../lib/shop.ts'
+import type { ShopItem } from '../lib/shop.ts'
 import type { Progress } from '../lib/storage.ts'
 import { extractToken, normalizeKey, parseDoorCode, parseToken } from '../lib/token.ts'
 import type { DoorToken } from '../lib/token.ts'
@@ -688,6 +690,19 @@ export function stopInspecting(): void {
 /** Ein Eichhörnchen auf der Straße wurde mit einem Schneeball getroffen. */
 export function hitSquirrel(): void {
   updateProgress((progress) => ({ ...progress, squirrels: progress.squirrels + 1 }))
+}
+
+/** Wechselstube: Jedes noch nicht eingetauschte Eichhörnchen wird eine Münze – gezählt bleibt es trotzdem. */
+export function exchangeSquirrels(): void {
+  updateProgress((progress) => ({ ...progress, shop: exchangeAll(progress.shop, progress.squirrels) }))
+}
+
+/** Kauft etwas auf dem Weihnachtsmarkt. Liefert false, wenn die Münzen nicht reichen. */
+export function purchase(item: ShopItem, color = 0): boolean {
+  const shop = buy(getState().progress.shop, item, color)
+  if (!shop) return false
+  updateProgress((progress) => ({ ...progress, shop }))
+  return true
 }
 
 export function saveGameState(day: number, gameState: unknown): void {

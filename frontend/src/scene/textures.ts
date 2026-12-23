@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { TOTAL_DAYS } from '../lib/calendar.ts'
+import { PRICES } from '../lib/shop.ts'
 
 const DISPLAY_FONT = '"Fredoka Variable", "Fredoka", ui-rounded, system-ui, sans-serif'
 
@@ -182,6 +183,95 @@ export function createMarketSigns(signs: readonly MarketSign[]): SignAtlas {
       return [0, 1 - (index + 1) / count, 1, 1 - index / count]
     },
   }
+}
+
+/** Was auf einem Angebotsschild steht (siehe `shopMarkers.ts`). */
+export const OFFERS = ['round', 'heart', 'nutcrackers', 'baubleAndStars', 'bauble', 'stars', 'treats'] as const
+export type Offer = (typeof OFFERS)[number]
+
+const OFFER_LINES: Record<Offer, readonly (readonly [string, number])[]> = {
+  round: [['Lokalrunde', PRICES.round]],
+  heart: [['Lebkuchenherz', PRICES.heart]],
+  nutcrackers: [['Nussknacker', PRICES.nutcrackers]],
+  baubleAndStars: [['Baumkugel', PRICES.bauble], ['Haustür-Sterne', PRICES.stars]],
+  bauble: [['Baumkugel', PRICES.bauble]],
+  stars: [['Haustür-Sterne', PRICES.stars]],
+  treats: [['Tüte Nüsse', PRICES.nuts], ['Feuerwerk', PRICES.fireworks]],
+}
+
+const OFFER_WIDTH = 1024
+const OFFER_ROW = 300
+/** Breite zu Höhe eines Angebotsschilds. */
+export const OFFER_ASPECT = OFFER_WIDTH / OFFER_ROW
+
+/** Alle Angebotsschilder untereinander: goldenes „Neu!“, Ware, Münze und Preis. */
+export function createOfferTexture(): PaintedTexture {
+  const painted = paintedTexture(OFFER_WIDTH, OFFER_ROW * OFFERS.length, (context) => {
+    context.textBaseline = 'middle'
+    OFFERS.forEach((offer, index) => {
+      const top = index * OFFER_ROW
+      context.fillStyle = '#c4302b'
+      context.beginPath()
+      context.roundRect(6, top + 6, OFFER_WIDTH - 12, OFFER_ROW - 12, 54)
+      context.fill()
+      context.strokeStyle = '#ffd36b'
+      context.lineWidth = 13
+      context.beginPath()
+      context.roundRect(20, top + 20, OFFER_WIDTH - 40, OFFER_ROW - 40, 42)
+      context.stroke()
+
+      // „Neu!“ nur bei Dingen, die man genau einmal kauft
+      const isNew = offer !== 'treats'
+      const left = isNew ? 262 : 62
+      if (isNew) {
+        context.save()
+        context.translate(148, top + OFFER_ROW / 2)
+        context.rotate(-0.13)
+        context.fillStyle = '#ffd36b'
+        context.beginPath()
+        for (let i = 0; i < 28; i++) {
+          const angle = (i * Math.PI) / 14
+          const radius = i % 2 === 0 ? 104 : 90
+          context.lineTo(Math.cos(angle) * radius, Math.sin(angle) * radius)
+        }
+        context.fill()
+        context.fillStyle = '#8f1f1c'
+        context.textAlign = 'center'
+        context.font = `700 76px ${DISPLAY_FONT}`
+        context.fillText('Neu!', 0, 5)
+        context.restore()
+      }
+
+      const lines = OFFER_LINES[offer]
+      const size = lines.length > 1 ? 86 : 98
+      lines.forEach(([label, price], line) => {
+        const y = top + OFFER_ROW / 2 + (line - (lines.length - 1) / 2) * 104 + 4
+        const right = OFFER_WIDTH - 62
+        context.font = `700 ${size}px ${DISPLAY_FONT}`
+        context.fillStyle = '#fff6e2'
+        context.textAlign = 'right'
+        context.fillText(String(price), right, y)
+        const coinX = right - context.measureText(String(price)).width - 52
+        context.textAlign = 'left'
+        context.fillText(label, left, y, coinX - 56 - left)
+        for (const [radius, color] of [[40, '#a86a10'], [35, '#f6c445'], [26, '#e0a126']] as const) {
+          context.fillStyle = color
+          context.beginPath()
+          context.arc(coinX, y - 4, radius, 0, Math.PI * 2)
+          context.fill()
+        }
+        context.fillStyle = '#7a4c12'
+        context.beginPath()
+        context.ellipse(coinX, y + 3, 11, 14, 0, 0, Math.PI * 2)
+        context.fill()
+        context.beginPath()
+        context.ellipse(coinX, y - 11, 15, 7, 0, 0, Math.PI * 2)
+        context.fill()
+      })
+    })
+  })
+  painted.texture.anisotropy = 8
+  return painted
 }
 
 /** Die Gesamtzahlen auf der Anzeigetafel am Weihnachtsbaum (null: noch nicht geladen). */

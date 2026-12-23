@@ -511,6 +511,90 @@
   .squirrels__count { animation: none; }
 }
 
+/* Münzen für den Weihnachtsmarkt */
+.coins {
+  gap: 6px;
+  padding-left: 10px;
+}
+
+.icon-coin,
+.chip .icon-coin {
+  flex: none;
+  width: 24px;
+  height: 24px;
+}
+
+.price {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-variant-numeric: tabular-nums;
+}
+
+.price .icon-coin {
+  width: 20px;
+  height: 20px;
+}
+
+.chip--action .price {
+  margin-right: -5px;
+  padding: 3px 9px 3px 5px;
+  border-radius: 999px;
+  background: rgb(255 246 230 / 0.2);
+}
+
+.chip:disabled {
+  cursor: default;
+  transform: none;
+}
+
+.chip--action:disabled {
+  background: rgb(120 96 104 / 0.9);
+  color: rgb(255 246 230 / 0.75);
+}
+
+/* Auf dem Handy passen auf dem Markt nicht alle Anzeigen neben den Titel – sie rücken darunter. */
+@media (max-width: 520px) {
+  .hud__top:has(.coins) {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+}
+
+/* Farbauswahl für die Christbaumkugeln */
+.swatches {
+  gap: 7px;
+  padding: 0 12px;
+}
+
+.swatches__label {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  margin-right: 2px;
+}
+
+.swatch {
+  flex: none;
+  width: 31px;
+  height: 31px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: radial-gradient(circle at 34% 28%, #fff 0 8%, transparent 26%), var(--swatch);
+  box-shadow: inset -3px -4px 6px rgb(0 0 0 / 0.25), 0 0 0 2px rgb(255 255 255 / 0.9);
+  cursor: pointer;
+}
+
+.swatch:active {
+  scale: 0.9;
+}
+
+.swatch:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
 /* ------------------------------------------------ Nahaufnahme eines Easter Eggs */
 
 .inspect {
@@ -584,6 +668,59 @@
   font-family: var(--font-display);
   font-size: 1.05rem;
   white-space: nowrap;
+}
+
+/* Santa antwortet: Sprechblase mit Zipfel nach oben */
+.inspect__speech {
+  position: relative;
+  width: max-content;
+  max-width: min(90vw, 430px);
+  margin-top: 10px;
+  padding: 12px 20px;
+  border-radius: 22px;
+  background: var(--cream);
+  color: var(--cocoa);
+  box-shadow: 0 6px 18px rgb(20 22 50 / 0.35);
+  font-family: var(--font-display);
+  font-size: 1.12rem;
+  line-height: 1.35;
+  text-align: center;
+  text-wrap: balance;
+}
+
+.inspect__speech::after {
+  content: '';
+  position: absolute;
+  bottom: calc(100% - 1px);
+  left: 50%;
+  border: 9px solid transparent;
+  border-top-width: 0;
+  border-bottom: 12px solid var(--cream);
+  translate: -50% 0;
+}
+
+.inspect__head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  max-width: 94vw;
+  align-items: center;
+  gap: 8px;
+}
+
+.inspect__head .coins {
+  min-height: 34px;
+  padding: 0 13px 0 7px;
+}
+
+.inspect__hint {
+  max-width: min(92vw, 420px);
+  padding: 3px 12px;
+  border-radius: 12px;
+  background: rgb(34 38 79 / 0.6);
+  color: var(--cream);
+  font-size: 0.86rem;
+  text-align: center;
 }
 
 .inspect__actions {

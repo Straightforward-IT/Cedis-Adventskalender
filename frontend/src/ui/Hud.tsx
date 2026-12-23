@@ -1,13 +1,16 @@
 import { useState } from 'react'
+import type { CSSProperties } from 'react'
 import { TOTAL_DAYS, formatDay, sleepsUntil } from '../lib/calendar.ts'
 import { GATE_DAY, TREE_PLACE, isGate, placeName, placeTitle } from '../lib/places.ts'
 import { nameAnimal, runInspectAction, stopInspecting, toggleLook, toggleMarketView, visitHouse, visitTree } from '../state/flow.ts'
+import type { InspectButton } from '../scene/market.ts'
+import { coinsOf, exchangeable } from '../lib/shop.ts'
 import { MAX_ANIMAL_NAME } from '../lib/storage.ts'
 import { houseStatus, isGateOpen, useStore } from '../state/store.ts'
 import type { HouseStatus } from '../state/store.ts'
 import { SnowOMeter } from './SnowOMeter.tsx'
 import { SquirrelHead } from './SquirrelHead.tsx'
-import { IconArrows, IconGift, IconHouses, IconStar, IconTree } from './icons.tsx'
+import { IconArrows, IconCoin, IconGift, IconHouses, IconStar, IconTree } from './icons.tsx'
 
 const DAYS = Array.from({ length: TOTAL_DAYS }, (_, index) => index + 1)
 
@@ -102,6 +105,62 @@ function SquirrelCount() {
   )
 }
 
+/** Münzen für den Weihnachtsmarkt. */
+function Coins({ count }: { count: number }) {
+  return (
+    <div className="chip coins" role="status" aria-label={count === 1 ? 'Eine Münze' : `${count} Münzen`}>
+      <IconCoin />
+      <span key={count} className="squirrels__count">{count}</span>
+    </div>
+  )
+}
+
+/**
+ * Was man hier kaufen kann. Reichen die Münzen nicht, bleibt der Knopf blass – und darunter steht,
+ * wie man an neue kommt.
+ */
+function InspectShop({ actions, coins }: { actions: InspectButton[]; coins: number }) {
+  const swatches = actions.filter((action) => action.swatch)
+  const price = (value: number) => (
+    <span className="price">
+      <IconCoin />
+      {value}
+    </span>
+  )
+  return (
+    <>
+      {swatches.length > 0 && (
+        <div className="chip swatches" role="group" aria-label="Kugel für den großen Baum">
+          <span className="swatches__label">Kugel {price(swatches[0].price ?? 0)}</span>
+          {swatches.map((action) => (
+            <button
+              key={action.id}
+              type="button"
+              className="swatch"
+              style={{ '--swatch': action.swatch } as CSSProperties}
+              aria-label={action.label}
+              disabled={coins < (action.price ?? 0)}
+              onClick={() => runInspectAction(action.id)}
+            />
+          ))}
+        </div>
+      )}
+      {actions.filter((action) => !action.swatch).map((action) => (
+        <button
+          key={action.id}
+          type="button"
+          className="chip chip--action"
+          disabled={coins < (action.price ?? 0)}
+          onClick={() => runInspectAction(action.id)}
+        >
+          {action.label}
+          {action.price !== undefined && price(action.price)}
+        </button>
+      ))}
+    </>
+  )
+}
+
 /**
  * Die Nahaufnahme, immer in derselben Ordnung: oben die Beschreibung, darunter die Aktionen –
  * bei Tieren das Namensschild (antippen zum Umbenennen), „Namen geben“ oder das Feld zum
@@ -109,7 +168,12 @@ function SquirrelCount() {
  */
 function InspectPanel({ label, nameKey, backLabel }: { label: string; nameKey: string | null; backLabel: string }) {
   const actions = useStore((state) => state.inspectActions)
+  const speech = useStore((state) => state.inspectSpeech)
   const name = useStore((state) => (nameKey ? state.progress.names[nameKey] ?? '' : ''))
+  const coins = useStore((state) => coinsOf(state.progress.shop))
+  const shopping = actions.some((action) => action.price !== undefined)
+  const short = shopping && actions.some((action) => (action.price ?? 0) > coins)
+  const canExchange = useStore((state) => exchangeable(state.progress.shop, state.progress.squirrels) > 0)
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState(name)
   const startEditing = () => {
@@ -126,7 +190,10 @@ function InspectPanel({ label, nameKey, backLabel }: { label: string; nameKey: s
   return (
     <div className="inspect" role="status">
       {/* Bezeichnung */}
-      <span className="inspect__label">{label}</span>
+      <span className="inspect__head">
+        {speech ? <span className="inspect__speech">„{label}“</span> : <span className="inspect__label">{label}</span>}
+        {shopping && <Coins count={coins} />}
+      </span>
 
       {/* Aktionen */}
       {editing ? (
@@ -159,11 +226,7 @@ function InspectPanel({ label, nameKey, backLabel }: { label: string; nameKey: s
                 <span aria-hidden="true">🐾</span> {name} <span className="inspect__edit" aria-hidden="true">✎</span>
               </button>
             )}
-            {actions.map((action) => (
-              <button key={action.id} type="button" className="chip chip--action" onClick={() => runInspectAction(action.id)}>
-                {action.label}
-              </button>
-            ))}
+            <InspectShop actions={actions} coins={coins} />
             {giveName && (
               <button type="button" className="chip chip--action" onClick={startEditing}>
                 <span aria-hidden="true">🐾</span> Namen geben
@@ -171,6 +234,14 @@ function InspectPanel({ label, nameKey, backLabel }: { label: string; nameKey: s
             )}
           </div>
         )
+      )}
+
+      {short && (
+        <span className="inspect__hint">
+          {canExchange
+            ? 'Tausch deine Eichhörnchen an der Wechselstube in Münzen.'
+            : 'Zu wenig Münzen? Triff Eichhörnchen auf der Straße!'}
+        </span>
       )}
 
       {/* Zurück */}
@@ -192,6 +263,7 @@ export function Hud() {
       state.welcome === null,
   )
   const inspecting = useStore((state) => state.inspecting)
+  const coins = useStore((state) => coinsOf(state.progress.shop))
   const inspectNameKey = useStore((state) => state.inspectNameKey)
   const today = useStore((state) => state.today)
   const calendarYear = useStore((state) => state.calendarYear)
@@ -236,6 +308,7 @@ export function Hud() {
         </div>
         <div className="hud__chips">
           <SquirrelCount />
+          {place === TREE_PLACE && <Coins count={coins} />}
           <SnowOMeter />
         </div>
       </header>
