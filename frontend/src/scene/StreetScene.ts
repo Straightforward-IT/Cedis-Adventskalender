@@ -536,6 +536,8 @@ export class StreetScene {
   private opening: { banner: OpeningBanner; day: number } | null = null
   /** Eigene Wunschzettel im Briefkasten – und wie viele hineinpassen. */
   private mailboxPosts = { posted: 0, limit: 3 }
+  /** Rotes Ausrufezeichen über dem Briefkasten (noch kein Wunschzettel eingeworfen). */
+  private mailboxAlert = false
   /** Aufschrift am Sockel der Schneekugel, z. B. „Annas Weihnachtsstraße“. */
   private globeLabel = 'Weihnachtsstraße'
   /** Lauscht aufs Handy, solange die Schneekugel herangeholt ist. */
@@ -1048,6 +1050,9 @@ export class StreetScene {
           if (this.pick(x, y) === GATE_DAY) this.options.onHouseTap(GATE_DAY)
           return
         }
+        // Das Ausrufezeichen über dem Briefkasten lockt auch, wenn der Postschalter noch nicht gelöst ist: dann ins Haus.
+        const box = this.mailbox
+        if (box && !box.done && box.mailbox.alert && this.hitsObject(x, y, box.mailbox.group)) return this.options.onHouseTap(box.day)
         const day = this.pick(x, y)
         if (day !== null) this.options.onHouseTap(day)
         else if (this.focusDay !== null) this.options.onBackgroundTap()
@@ -1806,6 +1811,7 @@ export class StreetScene {
       }
       const mailbox = createMailbox()
       mailbox.setPosted(this.mailboxPosts.posted, this.mailboxPosts.limit)
+      mailbox.setAlert(this.mailboxAlert)
       // Neben der Tür, zur Hausecke hin, vorn am Gehweg – dort steht sonst nichts.
       const side = doorX <= 0 ? -1 : 1
       const limit = spec.width / 2 - 0.35
@@ -1905,6 +1911,13 @@ export class StreetScene {
     this.mailboxPosts = { posted, limit }
     this.mailbox?.mailbox.setPosted(posted, limit)
     if (this.inspecting?.id === 'mailbox') this.announceInspect()
+  }
+
+  /** Macht mit einem roten Ausrufezeichen auf den noch unbenutzten Briefkasten aufmerksam. */
+  setMailboxAlert(on: boolean): void {
+    if (on === this.mailboxAlert) return
+    this.mailboxAlert = on
+    this.mailbox?.mailbox.setAlert(on)
   }
 
   /** Ein Wunschzettel wurde eben eingeworfen: Klappe auf, Umschlag hinein. */

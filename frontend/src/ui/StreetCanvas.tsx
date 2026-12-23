@@ -180,6 +180,9 @@ function syncScene(scene: StreetScene): () => void {
       scene.setOpeningBanner(pinballStatus !== 'locked' && pinballBest === 0 ? PINBALL_DAY : null)
       scene.setPinballMachine(pinballStatus === 'completed' && pinballBest > 0 ? PINBALL_DAY : null, pinballBest)
     }
+    // Wer noch keinen Wunschzettel eingeworfen hat, sieht über dem Briefkasten ein rotes Ausrufezeichen.
+    // Erst wenn der Server die eigenen Zettel geliefert hat – sonst blitzt es bei allen kurz auf.
+    scene.setMailboxAlert(state.wishes.loaded && state.wishes.own.length === 0 && houseStatus(state, POST_DAY) !== 'locked')
     // Das Schild am Sockel der Schneekugel trägt den Namen der beschenkten Person.
     if (state.calendar?.recipientName !== previous?.calendar?.recipientName || !previous) {
       scene.setSnowGlobeLabel(streetName(state.calendar?.recipientName))

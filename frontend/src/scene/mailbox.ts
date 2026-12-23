@@ -7,7 +7,8 @@ import { col, SNOW } from './palette.ts'
  * am Gehweg. Solange das Spiel offen ist, quellen Briefe aus der Klappe und die Fahne ist unten.
  * Nach dem Lösen nimmt er eigene Wunschzettel an: Vorn am Pfosten hängt das Schild „Hier
  * einwerfen!“ mit einem Häkchen je eingeworfenem Zettel, die Fahne steht oben, und ab und zu
- * flattert ein Brief Richtung Nordpol davon.
+ * flattert ein Brief Richtung Nordpol davon. Wer noch nie einen Zettel eingeworfen hat, sieht
+ * darüber ein rotes Ausrufezeichen schweben.
  * Ursprung: Fuß des Pfostens auf dem Boden, die Klappe zeigt nach +z (zur Straße).
  */
 export interface Mailbox {
@@ -17,6 +18,9 @@ export interface Mailbox {
   setDone(done: boolean): void
   /** So viele eigene Zettel sind schon eingeworfen (von höchstens `limit`). */
   setPosted(posted: number, limit: number): void
+  /** Rotes Ausrufezeichen über dem Kasten: Hier war man noch nicht. */
+  setAlert(on: boolean): void
+  readonly alert: boolean
   /** Ein Zettel wird eingeworfen: Die Klappe geht auf, der Umschlag rutscht hinein. */
   post(): void
   update(time: number): void
@@ -43,6 +47,8 @@ const NOTE_WIDTH = 0.26
 const NOTE_HEIGHT = 0.43
 const NOTE_Y = 0.6
 const FLY_PERIOD = 7
+/** Unterkante des Ausrufezeichens – mit Luft über der Schneehaube. */
+const ALERT_Y = BOX_Y + BOX_HEIGHT + ROOF + 0.26
 
 /** Schild vorn am Pfosten: „Wunschzettel an den Weihnachtsmann – hier einwerfen“, darunter, was schon drin ist. */
 function drawSign(canvas: HTMLCanvasElement, posted: number, limit: number): void {
@@ -178,10 +184,24 @@ function buildEnvelope(): THREE.BufferGeometry {
   return b.batch.build('lit')
 }
 
+/**
+ * Das Ausrufezeichen: rundum gleich, damit man es auch schräg von der Straße aus erkennt. `rim` bläst
+ * die Form auf – so entsteht der weiße Rand, der es von der roten Hauswand abhebt. Ursprung: unten.
+ */
+function buildAlert(rim: number): THREE.BufferGeometry {
+  const b = new Builder()
+  const white = col('#ffffff')
+  b.sphere(0, 0.12, 0, 0.12 + rim, 0.12 + rim, 0.12 + rim, white)
+  b.cylinder(0, 0.62, 0, 0.165 + rim, 0.08 + rim, 0.56, 20, white)
+  b.sphere(0, 0.9, 0, 0.165 + rim, 0.1 + rim, 0.165 + rim, white)
+  b.sphere(0, 0.34, 0, 0.08 + rim, 0.05 + rim, 0.08 + rim, white)
+  return b.batch.build('lit')
+}
+
 export function createMailbox(): Mailbox {
   const material = new THREE.MeshLambertMaterial({ vertexColors: true })
-  const geometries = [buildBody(), buildDoor(), buildFlag(), buildPile(), buildEnvelope()]
-  const [bodyGeometry, doorGeometry, flagGeometry, pileGeometry, envelopeGeometry] = geometries
+  const geometries = [buildBody(), buildDoor(), buildFlag(), buildPile(), buildEnvelope(), buildAlert(0), buildAlert(0.045)]
+  const [bodyGeometry, doorGeometry, flagGeometry, pileGeometry, envelopeGeometry, alertGeometry, rimGeometry] = geometries
 
   const group = new THREE.Group()
   group.add(new THREE.Mesh(bodyGeometry, material))
@@ -241,6 +261,17 @@ export function createMailbox(): Mailbox {
   let postStart = -1
   const POST_SECONDS = 1.4
 
+  // Leuchtet von selbst – auf der dunklen Straße soll es auffallen. Hängt nur in der Gruppe,
+  // solange man es sieht: Sonst träfe ein Tipp in die Luft über dem Kasten.
+  const alertMaterial = new THREE.MeshLambertMaterial({ color: '#d3201c', emissive: '#c4120f' })
+  // Der Rand zeigt nur seine Rückseite: Er schaut ringsum hervor, verdeckt aber nichts.
+  const rimMaterial = new THREE.MeshBasicMaterial({ color: '#fff6e8', side: THREE.BackSide })
+  const alertMark = new THREE.Group()
+  alertMark.add(new THREE.Mesh(alertGeometry, alertMaterial), new THREE.Mesh(rimGeometry, rimMaterial))
+  let alert = false
+  let alertSize = 0
+  let lastTime: number | null = null
+
   let done = false
   const setDone = (value: boolean) => {
     done = value
@@ -265,10 +296,30 @@ export function createMailbox(): Mailbox {
       drawSign(signCanvas, posted, limit)
       texture.needsUpdate = true
     },
+    get alert() {
+      return alert
+    },
+    setAlert(on) {
+      alert = on
+      if (on) group.add(alertMark)
+    },
     post() {
       postRequested = true
     },
     update(time) {
+      const dt = lastTime === null ? 0 : THREE.MathUtils.clamp(time - lastTime, 0, 0.1)
+      lastTime = time
+      if (alertMark.parent) {
+        alertSize = THREE.MathUtils.clamp(alertSize + (alert ? dt : -dt) / 0.45, 0, 1)
+        if (!alert && alertSize === 0) alertMark.removeFromParent()
+        // Schwebt sanft auf und ab und hüpft alle paar Sekunden zweimal: „Hierher!“
+        const beat = time % 3.6
+        const hop = beat < 0.9 ? Math.abs(Math.sin((beat / 0.9) * Math.PI * 2)) : 0
+        alertMark.position.y = ALERT_Y + Math.sin(time * 2.1) * 0.035 + hop * 0.12
+        alertMark.rotation.z = Math.sin(time * 1.6) * 0.07
+        const size = Math.max(1e-3, THREE.MathUtils.smoothstep(alertSize, 0, 1))
+        alertMark.scale.set(size * (1 - hop * 0.05), size * (1 + hop * 0.07), size * (1 - hop * 0.05))
+      }
       if (postRequested) {
         postRequested = false
         postStart = time
@@ -316,6 +367,8 @@ export function createMailbox(): Mailbox {
     dispose() {
       for (const geometry of geometries) geometry.dispose()
       material.dispose()
+      alertMaterial.dispose()
+      rimMaterial.dispose()
       texture.dispose()
       noteGeometry.dispose()
       noteMaterial.dispose()
