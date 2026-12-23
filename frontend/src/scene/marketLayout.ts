@@ -51,9 +51,10 @@ export const MARKET_STATIONS: readonly MarketStation[] = [
   { angle: FERRIS_WHEEL.angle, label: 'Riesenrad' },
   { angle: degrees(225), label: 'Sterne & Kugeln' },
   { angle: degrees(270), label: 'Erinnerungswand' },
-  { angle: degrees(315), label: 'Erzgebirge-Bude' },
+  // Ab hier gleichmäßig verteilt: Zwischen Wand, Bude, Wechselstube und Tor bleibt überall gleich viel Luft.
+  { angle: degrees(299), label: 'Erzgebirge-Bude' },
   // Gleich hinter dem Tor: Hier werden getroffene Eichhörnchen zu Münzen.
-  { angle: degrees(334), label: 'Wechselstube' },
+  { angle: degrees(327), label: 'Wechselstube' },
 ]
 
 /** Winkel auf dem Rundgang nach `walk` Metern. */

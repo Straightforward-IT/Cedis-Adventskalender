@@ -82,16 +82,16 @@ const SPOTS = {
   sleigh: { angle: deg(180), radius: 15.4 },
   stars: { angle: deg(225), radius: 15.3 },
   wall: { angle: deg(270), radius: 15.0 },
-  oreMountains: { angle: deg(315), radius: 15.3 },
+  oreMountains: { angle: deg(299), radius: 15.3 },
   wheel: { angle: FERRIS_WHEEL.angle, radius: FERRIS_WHEEL.radius },
   /** Anzeigetafel mit den Gesamtzahlen – neben dem Baum, zum Ankunftsort gedreht. */
   board: { angle: deg(11), radius: 6.6 },
   /** Das Wunschbrett – rechts neben Santas Bühne (vom Baum aus gesehen), zum Baum gedreht. */
   wishes: { angle: deg(164.5), radius: 15.4 },
   /** Die Wechselstube – die erste Bude nach dem Tor, zum Rundweg gedreht. */
-  exchange: { angle: deg(334), radius: 13.15 },
+  exchange: { angle: deg(327), radius: 13.15 },
   /** Hier bauen die Eichhörnchen ihre Pyramide. */
-  pyramid: { angle: deg(316), radius: 7.7 },
+  pyramid: { angle: deg(313), radius: 7.7 },
 } as const
 /** Das Wunschbrett: Breite und Unterkante der Pinnwand. */
 const WISH_BOARD = { width: 1.9, bottom: 0.7 }
@@ -410,7 +410,7 @@ export function createMarket(options: MarketOptions): Market {
     }
 
     // Bänke am Innenrand, zwischen den Stationen – mit Blick auf die Buden
-    for (const degrees of [22.5, 67.5, 157.5, 292.5]) {
+    for (const degrees of [22.5, 67.5, 157.5, 284.5]) {
       solid.within(spot(deg(degrees), inner - 0.75, Math.PI), () => {
         const seat = col(WOOD)
         const dark = col(WOOD_DARK)
@@ -652,7 +652,8 @@ export function createMarket(options: MarketOptions): Market {
 
   // Lichterzelt: Ketten vom Wipfel zu den Masten am Rand, dazu ein Ring von Mast zu Mast
   // Die Masten stehen zwischen den Stationen – so läuft keine Kette mitten durchs Bild.
-  const poleAngles = Array.from({ length: 12 }, (_, i) => deg(56.25 + i * 22.5))
+  // (der letzte zwischen Erzgebirge-Bude und Wechselstube).
+  const poleAngles = [...Array.from({ length: 11 }, (_, i) => deg(56.25 + i * 22.5)), deg(313)]
   const top = (angle: number) => at(angle, 0.45, TREE_HEIGHT - 1.05)
   const chain = (from: THREE.Vector3, to: THREE.Vector3, sag: number, colors: readonly THREE.Color[], spacing = 0.55) => {
     const count = Math.max(2, Math.round(from.distanceTo(to) / spacing))
@@ -723,7 +724,7 @@ export function createMarket(options: MarketOptions): Market {
   }
 
   // Schneemänner am Eingang
-  for (const [angle, accent] of [[deg(33), '#3f7a5f'], [deg(325.5), BERRY]] as const) {
+  for (const [angle, accent] of [[deg(33), '#3f7a5f'], [deg(313), BERRY]] as const) {
     const position = at(angle, 13.7)
     addSnowman(b, position.x, position.z, col(accent), 1.15)
   }
@@ -1724,8 +1725,8 @@ export function createMarket(options: MarketOptions): Market {
           key(1.3, front(ROCKET_CRATE.x + 0.5, 1.15, 2.3), pad, 40),
           key(ignite - 0.1, front(ROCKET_CRATE.x + 0.35, 1.0, 2.0), pad, 38),
           // … der ersten Rakete nach in den Himmel …
-          key(ignite + 1.5, turn(338, 13.6, 3.2), sky(19), 62),
-          key(ignite + 3.2, turn(336, 19, 8), sky(18), 64),
+          key(ignite + 1.5, turn(331, 13.6, 3.2), sky(19), 62),
+          key(ignite + 3.2, turn(329, 19, 8), sky(18), 64),
           // … im weiten Bogen hoch über dem Markt …
           key(9.5, turn(318, 29, 15), sky(16.5), 62),
           key(14.5, turn(278, 31, 18), sky(17), 60),
