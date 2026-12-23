@@ -1,0 +1,400 @@
+/* Frostflipper: Flipperautomat im verschneiten Garten hinter Haus 21, im Vollbild. */
+
+.pinball {
+  --pin-panel: rgb(16 22 58 / 0.82);
+  --pin-edge: rgb(255 226 160 / 0.32);
+  --pin-gold: #ffd27a;
+  --pin-gutter: clamp(10px, 2.5vw, 26px);
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  color: #fdf6e8;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.pinball__view,
+.pinball__canvas {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  outline: none;
+  touch-action: none;
+}
+
+.pinball button {
+  touch-action: manipulation;
+}
+
+.pinball__skip {
+  position: absolute;
+  right: calc(var(--safe-right) + 14px);
+  bottom: calc(var(--safe-bottom) + 14px);
+  min-height: 42px;
+  padding: 8px 16px;
+  border: 1px solid var(--pin-edge);
+  border-radius: 999px;
+  background: var(--pin-panel);
+  color: inherit;
+  font-family: var(--font-display);
+  cursor: pointer;
+}
+
+/* ------------------------------------------------ Anzeigen (Hochformat: oben) */
+
+.pinball__hud {
+  --wide: 0;
+  position: absolute;
+  top: calc(var(--safe-top) + clamp(14px, 2.5vw, 26px) + 50px);
+  right: calc(var(--safe-right) + var(--pin-gutter));
+  left: calc(var(--safe-left) + var(--pin-gutter));
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-width: 460px;
+  margin: 0 auto;
+  pointer-events: none;
+}
+
+.pinball__hud[hidden] {
+  display: none;
+}
+
+.pinball__hud button {
+  pointer-events: auto;
+}
+
+.pinball__board {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 5px 6px 5px 14px;
+  border: 1px solid var(--pin-edge);
+  border-radius: 14px;
+  background: var(--pin-panel);
+}
+
+.pinball__score {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.05;
+}
+
+.pinball__score strong {
+  color: var(--pin-gold);
+  font-family: var(--font-display);
+  font-size: 1.45rem;
+  font-variant-numeric: tabular-nums;
+  text-shadow: 0 0 12px rgb(255 190 80 / 0.5);
+}
+
+.pinball__score small {
+  color: #c6cdf0;
+  font-size: 0.74rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.pinball__balls {
+  display: flex;
+  gap: 4px;
+}
+
+.pinball__balls i {
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  background: rgb(255 255 255 / 0.14);
+  transition: background 0.3s;
+}
+
+.pinball__balls i[data-left='true'] {
+  background: radial-gradient(circle at 35% 30%, #fff 0 12%, #c3cce4 38%, #6a7596);
+}
+
+.pinball__tools {
+  display: flex;
+  gap: 4px;
+}
+
+.pinball__tools button {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: 0;
+  border-radius: 10px;
+  background: rgb(255 255 255 / 0.09);
+  font-size: 1.1rem;
+  cursor: pointer;
+}
+
+.pinball__tasks {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 5px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.pinball__tasks button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  width: 100%;
+  min-height: 34px;
+  padding: 3px 4px;
+  border: 1px solid var(--pin-edge);
+  border-radius: 11px;
+  /* Füllt sich mit der Farbe der Kerze. */
+  background:
+    linear-gradient(var(--candle), var(--candle)) left bottom / calc(var(--part) * 100%) 3px no-repeat,
+    var(--pin-panel);
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.pinball__tasks button[data-lit='true'] {
+  border-color: var(--candle);
+  box-shadow: 0 0 12px color-mix(in srgb, var(--candle) 55%, transparent);
+}
+
+.pinball__task {
+  display: none;
+}
+
+.pinball__icon {
+  font-size: 1.05rem;
+}
+
+.pinball__count {
+  font-family: var(--font-display);
+  font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Unter den Anzeigen, ohne sie zu vergrößern: Sonst würde das Gerät mitten im Spiel kleiner. */
+.pinball__hud .pinball__surprise {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 50%;
+  white-space: nowrap;
+  transform: translateX(-50%);
+}
+
+.pinball__surprise {
+  min-height: 44px;
+  padding: 8px 20px;
+  font-size: 1rem;
+  animation: pinball-glow 1.6s ease-in-out infinite alternate;
+}
+
+@keyframes pinball-glow {
+  to { box-shadow: 0 0 22px rgb(255 210 122 / 0.85); }
+}
+
+/* --------------------------------------------------------------- Nachrichten */
+
+.pinball__message {
+  /* Auf dem Schneehügel vor den Flipperfingern – dort verdeckt sie nichts vom Spiel. */
+  position: absolute;
+  right: 12px;
+  bottom: calc(var(--safe-bottom) + 16px);
+  left: 12px;
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.pinball__message span {
+  max-width: 420px;
+  padding: 7px 16px;
+  border: 1px solid var(--pin-edge);
+  border-radius: 999px;
+  background: var(--pin-panel);
+  font-family: var(--font-display);
+  font-size: 1rem;
+  text-align: center;
+  text-wrap: balance;
+  animation: pinball-pop 0.3s cubic-bezier(0.2, 1.6, 0.4, 1);
+}
+
+.pinball__message span[data-big='true'] {
+  border-color: var(--pin-gold);
+  border-radius: 20px;
+  color: var(--pin-gold);
+  font-size: 1.2rem;
+}
+
+@keyframes pinball-pop {
+  from { opacity: 0; transform: scale(0.7); }
+}
+
+.pinball__launch {
+  position: absolute;
+  right: calc(var(--safe-right) + 8px);
+  bottom: calc(var(--safe-bottom) + 70px);
+  pointer-events: none;
+}
+
+.pinball__power {
+  position: relative;
+  width: 16px;
+  height: 110px;
+  overflow: hidden;
+  border: 2px solid rgb(255 255 255 / 0.85);
+  border-radius: 10px;
+  background: var(--pin-panel);
+}
+
+.pinball__power i {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: 0;
+  background: linear-gradient(to top, #5fdc8f, #ffcb52 60%, #ff6156) bottom / 100% 106px no-repeat;
+}
+
+.pinball__card {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  width: min(340px, calc(100% - 32px));
+  padding: 22px 20px;
+  border: 1px solid var(--pin-edge);
+  border-radius: 24px;
+  background: rgb(18 24 62 / 0.95);
+  text-align: center;
+  transform: translate(-50%, -50%);
+}
+
+.pinball__card h3 {
+  font-size: 1.4rem;
+}
+
+.pinball__final {
+  color: var(--pin-gold);
+  font-family: var(--font-display);
+  font-size: 2.1rem;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+
+/* ----------------------------------- Querformat: Anzeigen links neben dem Gerät */
+
+@media (min-aspect-ratio: 1 / 1) {
+  .pinball__hud {
+    --wide: 1;
+    right: auto;
+    left: calc(var(--safe-left) + clamp(14px, 2.5vw, 26px));
+    width: clamp(210px, 26vw, 300px);
+    margin: 0;
+    gap: 9px;
+  }
+
+  .pinball__board {
+    flex-wrap: wrap;
+    padding: 10px 10px 10px 16px;
+  }
+
+  .pinball__score strong {
+    font-size: 1.8rem;
+  }
+
+  .pinball__score {
+    flex-basis: 100%;
+  }
+
+  .pinball__balls {
+    flex: 1;
+  }
+
+  .pinball__tasks {
+    grid-template-columns: 1fr;
+  }
+
+  .pinball__tasks button {
+    justify-content: flex-start;
+    gap: 10px;
+    padding: 6px 12px;
+  }
+
+  .pinball__task {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-width: 0;
+    line-height: 1.2;
+  }
+
+  .pinball__task b {
+    font-family: var(--font-display);
+    font-weight: 600;
+  }
+
+  .pinball__task small {
+    color: #c6cdf0;
+    font-size: 0.78rem;
+  }
+
+  .pinball__launch {
+    right: calc(50% - 40vh);
+    bottom: 60px;
+  }
+}
+
+/* Handy quer: wenig Höhe, also nur Symbole und Zähler */
+@media (min-aspect-ratio: 1 / 1) and (max-height: 560px) {
+  .pinball__hud {
+    width: 190px;
+    gap: 5px;
+  }
+
+  .pinball__board {
+    padding: 5px 6px 5px 12px;
+  }
+
+  /* Unter den Aufgaben ist hier kein Platz mehr: rechts unten neben dem Gerät. */
+  .pinball__hud .pinball__surprise {
+    position: fixed;
+    top: auto;
+    right: calc(env(safe-area-inset-right, 0px) + 16px);
+    bottom: calc(env(safe-area-inset-bottom, 0px) + 16px);
+    left: auto;
+    transform: none;
+  }
+
+  .pinball__score strong {
+    font-size: 1.3rem;
+  }
+
+  .pinball__tasks button {
+    min-height: 30px;
+    padding: 2px 10px;
+  }
+
+  .pinball__task small {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pinball__message span,
+  .pinball__surprise {
+    animation: none;
+  }
+}

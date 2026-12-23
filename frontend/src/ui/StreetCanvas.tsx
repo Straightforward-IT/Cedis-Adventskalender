@@ -11,6 +11,7 @@ import { finishedHaircut } from '../minigames/games/barber/model.ts'
 import { artworkSvg, isComplete, restoreColoring } from '../minigames/games/coloring/artwork.ts'
 import { isBuilt, restoreState as restoreGingerbread } from '../minigames/games/gingerbread/model.ts'
 import { LAMP_COLORS } from '../minigames/games/lights/model.ts'
+import { bestScore } from '../minigames/games/pinball/model.ts'
 import { restoreState as restoreSnowflakes, windowSvg } from '../minigames/games/snowflake/model.ts'
 import type { StreetScene } from '../scene/StreetScene.ts'
 import { arrived, attachScene, closeHouse, dismissHint, hitSquirrel, loadWishes, openWishBoard, openWishWriter, selectHouse } from '../state/flow.ts'
@@ -54,6 +55,8 @@ const JUMP_DAY = 15
 const MEADOW_REINDEER_DAY = 16
 /** Schneeflocken-Schnitt: Danach kleben die selbst geschnittenen Flocken im Fenster von Haus 19. */
 const SNOWFLAKE_DAY = 19
+/** Frostflipper: Danach steht das Gerät als kleiner Automat vor Haus 21 und zeigt den Rekord. */
+const PINBALL_DAY = 21
 /** Schneekugel: Danach steht die Kugel im Fenster von Haus 22 – antippen und schütteln. */
 const SNOWGLOBE_DAY = 22
 /** Nach Stollen-Bergbau steht ein angeschnittener Stollen im Fenster von Haus 17. */
@@ -167,6 +170,10 @@ function syncScene(scene: StreetScene): () => void {
       const barberDone = houseStatus(state, BARBER_DAY) === 'completed'
       scene.setSantaHaircut(barberDone ? finishedHaircut(state.progress.games[BARBER_DAY]) : null)
       scene.setBarberPole(barberDone ? BARBER_DAY : null)
+      scene.setPinballMachine(
+        houseStatus(state, PINBALL_DAY) === 'completed' ? PINBALL_DAY : null,
+        bestScore(state.progress.games[PINBALL_DAY]),
+      )
     }
     // Das Schild am Sockel der Schneekugel trägt den Namen der beschenkten Person.
     if (state.calendar?.recipientName !== previous?.calendar?.recipientName || !previous) {

@@ -3,7 +3,7 @@ import { unlockFor } from './unlocks.ts'
 
 describe('Freigeschaltetes je Haus', () => {
   it('jedes Haus mit Easter Egg sagt, was dazugekommen ist', () => {
-    for (const day of [...Array.from({ length: 16 }, (_, i) => i + 1), 20]) {
+    for (const day of [...Array.from({ length: 16 }, (_, i) => i + 1), 20, 21]) {
       const unlock = unlockFor(day)
       expect(unlock, `Haus ${day}`).not.toBeNull()
       expect(unlock!.text.length).toBeGreaterThan(20)

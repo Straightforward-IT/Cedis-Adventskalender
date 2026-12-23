@@ -42,6 +42,8 @@ import { createSnowGlobe } from './snowGlobe.ts'
 import { createStollenWindow } from './stollenWindow.ts'
 import { createBarberPole } from './barberPole.ts'
 import type { BarberPole } from './barberPole.ts'
+import { createPinballMachine } from './pinballMachine.ts'
+import type { PinballMachine } from './pinballMachine.ts'
 import { createMailbox } from './mailbox.ts'
 import type { Mailbox } from './mailbox.ts'
 import type { StollenWindow } from './stollenWindow.ts'
@@ -515,6 +517,8 @@ export class StreetScene {
   private mailbox: { mailbox: Mailbox; day: number; done: boolean } | null = null
   /** Barbierstange vor dem Haus des Barbershops (nach Haus 20). */
   private barberPole: { pole: BarberPole; day: number } | null = null
+  /** Flipperautomat vor dem Haus des Frostflippers (nach Haus 21) und der Rekord darauf. */
+  private pinball: { machine: PinballMachine; day: number; best: number } | null = null
   /** Eigene Wunschzettel im Briefkasten – und wie viele hineinpassen. */
   private mailboxPosts = { posted: 0, limit: 3 }
   /** Aufschrift am Sockel der Schneekugel, z. B. „Annas Weihnachtsstraße“. */
@@ -1824,6 +1828,32 @@ export class StreetScene {
     this.barberPole!.pole.group.visible = true
   }
 
+  /**
+   * Frostflipper: Nach dem Lösen steht vor Haus `day` ein kleiner Flipperautomat auf dem Gehweg,
+   * auf der Seite ohne Tür. Antippen holt ihn heran und zeigt den Rekord. Mit null ist er weg.
+   */
+  setPinballMachine(day: number | null, best = 0): void {
+    const doorX = day === null ? undefined : this.doors.get(day)
+    if (doorX === undefined) {
+      if (this.pinball) this.pinball.machine.group.visible = false
+      if (this.inspecting?.id === 'pinball') this.stopInspecting()
+      return
+    }
+    if (this.pinball?.day !== day) {
+      if (this.pinball) {
+        this.pinball.machine.group.removeFromParent()
+        this.pinball.machine.dispose()
+      }
+      const machine = createPinballMachine(this.time, this.solidMaterial)
+      machine.group.position.set(doorX <= 0 ? 0.5 : -0.5, 0, 2)
+      this.disposables.push(machine)
+      this.stop(day!).group.add(machine.group)
+      this.pinball = { machine, day: day!, best }
+    }
+    this.pinball!.best = best
+    this.pinball!.machine.group.visible = true
+  }
+
   /** Wie viele eigene Wunschzettel schon im Briefkasten sind (von höchstens `limit`). */
   setMailboxPosts(posted: number, limit: number): void {
     if (posted === this.mailboxPosts.posted && limit === this.mailboxPosts.limit) return
@@ -2393,6 +2423,17 @@ export class StreetScene {
           const fitWidth = (snowGlobe.width + 0.08) / (2 * Math.tan(THREE.MathUtils.degToRad(38 / 2)) * this.camera.aspect)
           front(world(snowGlobe.center), Math.max(1.3, fitWidth), 38, 0.05)(out)
         },
+      })
+    }
+    const pinball = this.pinball
+    if (pinball?.machine.group.visible) {
+      const { group, center } = pinball.machine
+      list.push({
+        id: 'pinball',
+        label: pinball.best > 0 ? `Der Frostflipper – dein Rekord: ${pinball.best.toLocaleString('de-DE')} Punkte` : 'Der Frostflipper',
+        object: group,
+        // Schräg von oben, damit man auf die Spielfläche schaut.
+        view: front(world(group, center.x, center.y, center.z), 2.1, 38, 1.15),
       })
     }
     const stollen = this.stollenWindow?.stollen
@@ -3095,6 +3136,7 @@ export class StreetScene {
     if (this.santaWindows?.windows.group.visible) this.santaWindows.windows.update(this.time.value)
     if (this.mailbox?.mailbox.group.visible) this.mailbox.mailbox.update(this.time.value)
     if (this.barberPole?.pole.group.visible) this.barberPole.pole.update(this.time.value)
+    if (this.pinball?.machine.group.visible) this.pinball.machine.update(this.time.value)
     // Der Markt bewegt sich nur, wenn man in seiner Nähe ist.
     if (this.camera.position.x > this.layout.gateX - 60) this.market.update(dt, this.camera.position)
 
